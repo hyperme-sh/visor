@@ -1,0 +1,36 @@
+name: Promote Visor production release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing TEST-passed vX.Y.Z release to mark latest
+        type: string
+        required: true
+
+concurrency:
+  group: visor-production-release
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      attestations: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify TEST and native assets, then mark the release latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: python3 ci/release/publish.py promote "$VERSION"

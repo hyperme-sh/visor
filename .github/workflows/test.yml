@@ -23,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
+      - name: TEST record and promotion contracts
+        run: python3 -m unittest discover -s ci/release
       - name: Native package launcher contracts
         run: |
           python3 native/macos/test-package.py --self-test

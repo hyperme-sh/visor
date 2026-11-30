@@ -120,3 +120,34 @@ jobs:
           path: ${{ runner.temp }}/container-test-channel.json
           retention-days: 90
           if-no-files-found: error
+
+  record-test:
+    needs: publish-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: container-test-channel
+          path: ${{ runner.temp }}/test-record
+      - name: Write qualified TEST manifest
+        run: >-
+          python3 ci/release/publish.py container-manifest
+          "$RUNNER_TEMP/test-record/container-test-channel.json"
+          "$RUNNER_TEMP/test-record/tested-release-manifest.json"
+      - name: Attest TEST manifest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/test-record/tested-release-manifest.json
+      - name: Publish durable TEST record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/release/publish.py publish-test-record "$RUNNER_TEMP/test-record"

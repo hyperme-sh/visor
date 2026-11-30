@@ -109,7 +109,32 @@ Wayland starts sway with `WLR_BACKENDS=headless` and `WLR_RENDERER=pixman`. Sway
 
 ## Release packages
 
-Pull requests and `main` build CI artifacts for both CPUs on Linux, Windows, and macOS. Linux CI packages append `~ci.` and the commit to the `Cargo.toml` version. A release is a tag named `v` plus that same `Cargo.toml` version, pushed after the version is on `main`. The workflow refuses a tag that does not match.
+Pull requests and `main` build CI artifacts for both CPUs on Linux, Windows,
+and macOS. Linux CI packages append `~ci.` and the commit to the `Cargo.toml`
+version. A hand-pushed `vX.Y.Z` tag must match the `Cargo.toml` version on
+`main`. It publishes the qualified native packages as a TEST prerelease,
+including the CLI and Conductor builds in the packages.
+
+The manual `promote.yml` workflow accepts an existing `version` on a dispatch
+from `main`. It verifies the signed TEST image record for the tag's commit and
+the signed manifest for the native downloads. It then marks the release latest
+and appends the `hypermesh-promotion` block. The Visor container continues to
+publish to `:test`, and GitHub Releases serves the production desktop packages.
+
+To verify an external download, resolve GitHub's latest release to its version
+and download `native-release-manifest.json` from that version. Verify the
+attestation and compare each download with its SHA-256 in `.assets`. Verify
+the attestation certificate's `runInvocationURI` against the run and attempt
+in `.workflow`, and confirm that attempt succeeded before using the download.
+Replace `vX.Y.Z` below with the resolved version.
+
+```sh
+gh attestation verify native-release-manifest.json --repo hyperme-sh/visor \
+  --signer-workflow hyperme-sh/visor/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z \
+  --source-digest "$(jq -r .source_sha native-release-manifest.json)" \
+  --deny-self-hosted-runners --format json
+```
 
 Creating or changing a version tag or release requires the owner's explicit
 authorization for that version and action. Do not recreate the existing

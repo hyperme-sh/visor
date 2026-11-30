@@ -126,6 +126,14 @@ recorded digest identifies exact downloadable bytes. TEST deployments use the
 moving channel rather than requiring manual source-pin updates. Publication does
 not create Git version tags, stable releases or change package visibility.
 
+GitHub also publishes a durable `test-<full-source-sha>` prerelease containing
+the attested `tested-release-manifest.json`. Verify it with
+`gh attestation verify` for `hyperme-sh/visor/.github/workflows/container.yml`
+on `refs/heads/main` and match the certificate's invocation to the successful
+workflow attempt in `.workflow`. Resolve the image reference in
+`.image.source_tag` and compare its digest with `.digest`. The `:test`
+tag can move to a later build.
+
 Container assignment remains local to the operator: each private home identifies
 one bot, and access to `docker compose exec` grants that bot's local control.
 There is no physical host-input pause in the private virtual desktop. Its own

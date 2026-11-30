@@ -25,12 +25,21 @@ jobs:
       actions: read
       attestations: read
       contents: write
+      packages: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Verify TEST and native assets, then mark the release latest
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
+          DOCKER_CONFIG: ${{ runner.temp }}/visor-promotion-registry-auth
           VERSION: ${{ inputs.version }}
-        run: python3 ci/release/publish.py promote "$VERSION"
+        run: |
+          mkdir -p "$DOCKER_CONFIG"
+          chmod 700 "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
+          python3 ci/release/publish.py promote "$VERSION"

@@ -109,8 +109,8 @@ def build(args, inspected):
     labels = base["Config"]["Labels"]
     base_ref = labels["org.opencontainers.image.base.name"]
     snapshot = labels["sh.hyperme.visor.debian-snapshot"]
-    if not re.fullmatch(r"debian:trixie-slim@sha256:[0-9a-f]{64}", base_ref):
-        raise ValueError("base image source is not digest-pinned Debian")
+    if base_ref != "debian:trixie-slim":
+        raise ValueError("expected the debian:trixie-slim base image")
     if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", snapshot):
         raise ValueError("invalid Debian snapshot")
     sources = dict(line.split("=", 1) for line in (output / "base/build.txt").read_text().splitlines())

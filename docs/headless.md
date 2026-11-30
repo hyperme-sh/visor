@@ -51,8 +51,8 @@ scheduled installed-package checks; they are not a prerequisite for closing the
 implementation issue. On-request host delivery/removal, opt-in host capabilities
 and AIuditor authorization remain separate work in #99.
 
-The same Dockerfile has an optional `runtime` target built on digest-pinned
-Alpine. It installs the APK, runs as UID 1000, and contains no Rust/Go toolchain,
+The same Dockerfile has an optional `runtime` target built on `alpine:3.22`.
+The image installs the APK, runs as UID 1000, and contains no Rust/Go toolchain,
 desktop stack or D-Bus service. Its local sockets are under `/run/visor`; private
 state is under `/var/lib/visor`. Deployment configuration owns any state mounts
 and grants; the image does not expose a TCP port or mount host resources.

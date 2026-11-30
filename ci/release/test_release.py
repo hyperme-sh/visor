@@ -1,6 +1,7 @@
 """Contracts for admitting a durable record from a successful signed run."""
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -57,6 +58,27 @@ class SignatureTests(unittest.TestCase):
         for version in ('main', 'refs/tags/v1.2.3', 'v1.02.3', 'v1.2.3-rc1'):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 record.version_tag(version)
+
+
+class VisorPromotionWorkflowTests(unittest.TestCase):
+    def test_promotion_authenticates_to_ghcr_with_read_access_before_verification(self):
+        workflow = Path(__file__).resolve().parents[2] / '.github/workflows/promote.yml'
+        job = re.search(r'(?ms)^  promote:\n(.*?)(?=^  \S|\Z)', workflow.read_text())
+        self.assertIsNotNone(job, 'Expected a promote job')
+        self.assertRegex(job[1], r'(?m)^    permissions:\n(?:^      [^\n]*\n)*?^      packages: read$')
+
+        command = '          python3 ci/release/publish.py promote "$VERSION"'
+        steps = re.split(r'^      - ', job[1], flags=re.MULTILINE)
+        step, = (step for step in steps if command in step.splitlines())
+        lines = step.splitlines()
+        self.assertIn('        shell: bash', lines)
+        self.assertIn('          GH_TOKEN: ${{ github.token }}', lines)
+        self.assertIn('          GHCR_USER: ${{ github.actor }}', lines)
+        self.assertIn(
+            "          printf '%s' \"$GH_TOKEN\" | docker login ghcr.io "
+            '--username "$GHCR_USER" --password-stdin\n' + command,
+            step,
+        )
 
 
 class VisorPromotionTests(unittest.TestCase):

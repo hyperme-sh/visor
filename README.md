@@ -116,8 +116,10 @@ version. A hand-pushed `vX.Y.Z` tag must match the `Cargo.toml` version on
 including the CLI and Conductor builds in the packages.
 
 The manual `promote.yml` workflow accepts an existing `version` on a dispatch
-from `main`. It verifies the signed TEST image record for the tag's commit and
-the signed manifest for the native downloads. It then marks the release latest
+from `main`. The promotion job signs in to `ghcr.io` with its GitHub Actions
+token and `packages: read` permission before checking the registry digest
+against the signed TEST image record for the tag's commit. It verifies the
+signed manifest for the native downloads, then marks the release latest
 and appends the `hypermesh-promotion` block. The Visor container continues to
 publish to `:test`, and GitHub Releases serves the production desktop packages.
 

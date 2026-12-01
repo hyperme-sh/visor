@@ -320,3 +320,9 @@ A `kind: prompt` line on `POST /session/{id}/stream` is kept on the inbox and al
 
 Optional first-party crash reports use the existing Azure Monitor workspace.
 See [configuration, privacy and reporting limits](docs/crash-reporting.md).
+
+## Container image selection
+
+Container builds and CI select images by version or channel tag. CI checks
+Dockerfiles, Compose files, and workflow image declarations for digest selectors.
+A resolved digest may be recorded as provenance.

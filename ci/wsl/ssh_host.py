@@ -258,8 +258,18 @@ def main(public_key):
         },
     ) as agent:
         identity_file = host_state / "machine-identity.json"
-        wait_for("Host enrollment and signing identity", agent, lambda: authority.public_key and identity_file.is_file())
-        record = json.loads((host_state / "device.json").read_text())
+        device_file = host_state / "device.json"
+
+        def enrollment_is_complete():
+            if not authority.public_key or not device_file.is_file():
+                return False
+            try:
+                return json.loads(identity_file.read_text()).get("bound") is True
+            except FileNotFoundError:
+                return False
+
+        wait_for("Host enrollment and signing identity", agent, enrollment_is_complete)
+        record = json.loads(device_file.read_text())
         identity = json.loads(identity_file.read_text())
         if record["device_id"] != authority.device or not identity.get("bound") or identity["device"] != authority.device:
             raise RuntimeError("First-boot identity does not match the fixture authority")

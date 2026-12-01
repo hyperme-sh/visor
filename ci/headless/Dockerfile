@@ -1,7 +1,7 @@
 # Debian profile shares the stock distribution baseline used by container/Dockerfile.
-ARG CLOUD_BASE=debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4
+ARG CLOUD_BASE=debian:trixie-slim
 # Native, static Conductor built from the same verified source as desktop packages.
-FROM golang:1.26.5-alpine@sha256:0178a641fbb4858c5f1b48e34bdaabe0350a330a1b1149aabd498d0699ff5fb2 AS conductor
+FROM golang:1.26.5-alpine AS conductor
 RUN apk add --no-cache curl
 WORKDIR /source
 RUN curl --fail --silent --show-error --location https://codeload.github.com/hyperme-sh/conductor/tar.gz/72cd70d2c8e9e518c6c4e1319292791a73913b0e -o source.tar.gz && \
@@ -9,9 +9,9 @@ RUN curl --fail --silent --show-error --location https://codeload.github.com/hyp
     tar xzf source.tar.gz --strip-components=1 && \
     CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -o /conductor ./cmd/conductor && \
     /conductor help | grep -F capability-review
-FROM ghcr.io/goreleaser/nfpm:v2.47.0@sha256:a662cb167d7b6d3a83920c83d76b12d02b8ac5dd2c13e5c62c15270b23f6df0c AS nfpm
+FROM ghcr.io/goreleaser/nfpm:v2.47.0 AS nfpm
 # Native musl unit/build lane; no emulation or desktop processes.
-FROM rust:1.90.0-alpine3.22@sha256:b4b54b176a74db7e5c68fdfe6029be39a02ccbcfe72b6e5a3e18e2c61b57ae26 AS build
+FROM rust:1.90.0-alpine3.22 AS build
 ARG EXPECTED_ARCH
 RUN test "$(uname -m)" = "$EXPECTED_ARCH" && rustc -vV | grep "host: ${EXPECTED_ARCH}-unknown-linux-musl"
 RUN apk add --no-cache build-base python3
@@ -45,7 +45,7 @@ ARG SOURCE_REVISION
 RUN readelf -l /bundle/conductor > /tmp/conductor-headers && ! grep -q INTERP /tmp/conductor-headers
 RUN EXPECTED_ARCH="$EXPECTED_ARCH" SOURCE_REVISION="$SOURCE_REVISION" sh packaging/headless/package.sh
 # Optional runtime target; retains no compiler, desktop or D-Bus packages.
-FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS runtime
+FROM alpine:3.22 AS runtime
 COPY --from=build /output/*.apk /tmp/
 RUN apk add --no-cache ca-certificates && apk add --no-network --allow-untrusted /tmp/*.apk && rm /tmp/*.apk && \
     addgroup -g 1000 visor && adduser -D -u 1000 -G visor visor && \
@@ -57,7 +57,7 @@ ENTRYPOINT ["/usr/bin/hypermesh-visor-headless"]
 
 # Cloud worker uses the same headless .deb on stock Debian. No enrollment data
 # is a build input. Operators provide authority through existing local paths.
-FROM rust:1.90.0-bookworm@sha256:3914072ca0c3b8aad871db9169a651ccfce30cf58303e5d6f2db16d1d8a7e58f AS debian-trust
+FROM rust:1.90.0-bookworm AS debian-trust
 FROM ${CLOUD_BASE} AS cloud-worker
 ARG CLOUD_BASE
 ARG DEBIAN_SNAPSHOT=20261102T000000Z

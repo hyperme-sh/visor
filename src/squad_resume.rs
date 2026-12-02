@@ -92,8 +92,6 @@ impl ResumeRequest {
         {
             return Err("Squad resume requires a credential-free HTTPS origin");
         }
-        url.set_path("/api/squad/pilot/project");
-
         let valid_forum = forum.strip_prefix("forum_").is_some_and(|key| {
             !key.is_empty()
                 && key.len() <= 249
@@ -107,6 +105,7 @@ impl ResumeRequest {
         if !valid_forum || !canonical_id(delivery) || !valid_agent {
             return Err("invalid Squad forum, Plane task, or enrolled agent");
         }
+        url.set_path(&format!("/api/squad/{forum}/project"));
         Ok(Self {
             url,
             forum: forum.clone(),
@@ -346,7 +345,7 @@ mod tests {
         let request = ResumeRequest::parse(&args("https://squad.example.test")).unwrap();
         assert_eq!(
             request.url.as_str(),
-            "https://squad.example.test/api/squad/pilot/project"
+            "https://squad.example.test/api/squad/forum_partner_fixture/project"
         );
         assert_eq!(
             request.body(),
@@ -359,6 +358,30 @@ mod tests {
             "https://squad.example.test/?query=x",
         ] {
             assert!(ResumeRequest::parse(&args(origin)).is_err());
+        }
+    }
+
+    #[test]
+    fn requires_a_single_canonical_forum_path_segment() {
+        let mut args = args("https://squad.example.test");
+        args[1] = "forum_another-Squad_2".into();
+        let request = ResumeRequest::parse(&args).unwrap();
+        assert_eq!(
+            request.url.path(),
+            "/api/squad/forum_another-Squad_2/project"
+        );
+        assert_eq!(request.body()["forum"], args[1].as_str());
+
+        for forum in [
+            "pilot",
+            "forum_",
+            "forum_one/../forum_two",
+            "forum_one%2Fforum_two",
+            "forum_one?forum=forum_two",
+            "forum_one#forum_two",
+        ] {
+            args[1] = forum.into();
+            assert!(ResumeRequest::parse(&args).is_err(), "{forum}");
         }
     }
 

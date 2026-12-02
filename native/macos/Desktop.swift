@@ -528,11 +528,16 @@ private func squadDestinationID(_ value: Substring) -> Bool {
 private func squadDestinationQuery(_ parts: URLComponents) -> Bool {
     guard let query = parts.percentEncodedQuery else { return true }
     let fields = query.split(separator: "&", omittingEmptySubsequences: false)
-    guard parts.percentEncodedPath == "/feed/squad/live", fields.count <= 4,
-          let task = fields.first, task.hasPrefix("task="), squadDestinationID(task.dropFirst(5)) else { return false }
+    guard parts.percentEncodedPath == "/feed/squad", (2...5).contains(fields.count),
+          fields[0].hasPrefix("forum=forum_"), fields[1].hasPrefix("task="),
+          squadDestinationID(fields[1].dropFirst(5)) else { return false }
+    let forumKey = fields[0].dropFirst("forum=forum_".count).utf8
+    guard (1...249).contains(forumKey.count), forumKey.allSatisfy({
+        (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+    }) else { return false }
     let revisionKeys: Set<Substring> = ["briefRevision", "workbookRevision", "previewRevision"]
     var seen: Set<Substring> = []
-    for field in fields.dropFirst() {
+    for field in fields.dropFirst(2) {
         let pair = field.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
         guard pair.count == 2, revisionKeys.contains(pair[0]), squadDestinationID(pair[1]),
               seen.insert(pair[0]).inserted else { return false }
@@ -705,17 +710,20 @@ func selfTest() throws {
     try verifyNativeUnit(destination("https://forum.example.test/t/123")?.absoluteString == "https://forum.example.test/t/123")
     let task = "227c4510-9847-47c4-84ac-11cdf847099c"
     let revision = "703f3281-025b-4da5-a7a9-50114e6a6246"
-    let squadLink = "https://forum.example.test/feed/squad/live?task=" + task
+    let squadLink = "https://forum.example.test/feed/squad?forum=forum_partner_fixture&task=" + task
     for value in [squadLink, squadLink + "&briefRevision=" + revision, squadLink + "&workbookRevision=" + revision,
                   squadLink + "&previewRevision=" + revision + "&workbookRevision=" + revision] {
         try verifyNativeUnit(destination(value)?.absoluteString == value)
     }
-    for value in [squadLink + "&token=x", squadLink + "&task=" + task,
+    for value in [squadLink + "&token=x", squadLink + "&task=" + task, squadLink + "&forum=forum_other",
+                  "https://forum.example.test/feed/squad?task=" + task,
+                  "https://forum.example.test/feed/squad/live?task=" + task,
+                  "https://forum.example.test/feed/squad?forum=forum_bad%2Fpath&task=" + task,
                   squadLink + "&briefRevision=" + revision + "&briefRevision=" + revision,
                   squadLink + "&briefRevision=" + revision + "&", squadLink + "&%62riefRevision=" + revision,
                   squadLink + "&workbookRevision=" + revision.uppercased(), squadLink + "&previewRevision=",
                   "https://forum.example.test/t/1?task=" + task,
-                  "https://forum.example.test/feed/squad/live?previewRevision=" + revision + "&task=" + task] {
+                  "https://forum.example.test/feed/squad?forum=forum_partner_fixture&previewRevision=" + revision + "&task=" + task] {
         try verifyNativeUnit(destination(value) == nil)
     }
     try verifyNativeUnit(destination(squadLink + "&previewRevision=" + revision, current: other) == nil)

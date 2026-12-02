@@ -58,14 +58,25 @@ fn squad_id(value: &str) -> bool {
 }
 
 fn squad_task_query(path: &str, query: &str) -> bool {
-    if path != "/feed/squad/live" {
+    if path != "/feed/squad" {
         return false;
     }
     let mut fields = query.split('&');
-    if !fields
+    let Some(forum) = fields
         .next()
-        .and_then(|field| field.strip_prefix("task="))
-        .is_some_and(squad_id)
+        .and_then(|field| field.strip_prefix("forum=forum_"))
+    else {
+        return false;
+    };
+    if forum.is_empty()
+        || forum.len() > 249
+        || !forum
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        || !fields
+            .next()
+            .and_then(|field| field.strip_prefix("task="))
+            .is_some_and(squad_id)
     {
         return false;
     }
@@ -152,7 +163,9 @@ mod tests {
     fn forum_allows_only_canonical_squad_task_and_revision_queries() {
         let task = "227c4510-9847-47c4-84ac-11cdf847099c";
         let revision = "703f3281-025b-4da5-a7a9-50114e6a6246";
-        let url = format!("https://forum.example.test/feed/squad/live?task={task}");
+        let url = format!(
+            "https://forum.example.test/feed/squad?forum=forum_partner_fixture&task={task}"
+        );
         for value in [
             url.clone(),
             format!("{url}&briefRevision={revision}"),
@@ -165,15 +178,19 @@ mod tests {
             format!("https://forum.example.test/t/1?task={task}"),
             format!("{url}&token=x"),
             format!("{url}&task={task}"),
+            format!("{url}&forum=forum_other"),
+            format!("https://forum.example.test/feed/squad?task={task}"),
+            format!("https://forum.example.test/feed/squad/live?task={task}"),
+            format!("https://forum.example.test/feed/squad?forum=forum_bad%2Fpath&task={task}"),
             format!("{url}&briefRevision={revision}&briefRevision={revision}"),
             format!("{url}&briefRevision={revision}&"),
             format!("{url}&%62riefRevision={revision}"),
             format!("{url}&workbookRevision={}", revision.to_uppercase()),
             format!("{url}&previewRevision="),
-            format!("https://forum.example.test/feed/squad/live?previewRevision={revision}&task={task}"),
+            format!("https://forum.example.test/feed/squad?forum=forum_partner_fixture&previewRevision={revision}&task={task}"),
             format!("{url}#fragment"),
-            format!("https://forum.example.test/feed/squad/live?task={}", task.to_uppercase()),
-            "https://forum.example.test/feed/squad/live?task=00000000-0000-0000-0000-000000000000".into(),
+            format!("https://forum.example.test/feed/squad?forum=forum_partner_fixture&task={}", task.to_uppercase()),
+            "https://forum.example.test/feed/squad?forum=forum_partner_fixture&task=00000000-0000-0000-0000-000000000000".into(),
         ] {
             assert!(resolve(&value, Destination::Forum).is_err(), "{value}");
         }
@@ -197,7 +214,7 @@ mod tests {
         let id = "00000000-0000-4000-8000-000000000001";
         std::fs::write(
             dir.join("companion.toml"),
-            format!("[sessions.\"{id}\"]\nforum_url = \"https://forum.example.test/feed/squad/live?task={id}&previewRevision=703f3281-025b-4da5-a7a9-50114e6a6246\"\n"),
+            format!("[sessions.\"{id}\"]\nforum_url = \"https://forum.example.test/feed/squad?forum=forum_partner_fixture&task={id}&previewRevision=703f3281-025b-4da5-a7a9-50114e6a6246\"\n"),
         )
         .unwrap();
         assert!(configured(&dir, id, Destination::Forum).is_ok());

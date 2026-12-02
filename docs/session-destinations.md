@@ -14,8 +14,9 @@ workspace = "/home/you/projects/your-workspace"
 
 Use the UUID of the session shown by Visor. Missing configuration produces a
 setup message; an action never falls back to another session. Forum URLs must
-use HTTPS without embedded credentials or fragments. On `/feed/squad/live`,
-use `task` first with the canonical Squad task UUID. Append any of
+use HTTPS without embedded credentials or fragments. For a Squad project task,
+use `/feed/squad?forum=<forum-id>&task=<task-id>` with the forum ID and the
+canonical Squad task UUID. Append any of
 `briefRevision`, `workbookRevision`, and `previewRevision` once with the
 canonical UUID of the revision to open. A preview link can also select a source
 revision. The desktop browser uses its own login, and Squad checks the user's

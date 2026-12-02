@@ -34,11 +34,17 @@ internal static class Destinations
         if (start < 0)
             return true;
         string[] fields = text[(start + 1)..].Split('&');
-        if (uri.AbsolutePath != "/feed/squad/live" || fields.Length > 4 ||
-            !fields[0].StartsWith("task=", StringComparison.Ordinal) || !SquadId(fields[0][5..]))
+        const string forumPrefix = "forum=forum_";
+        if (uri.AbsolutePath != "/feed/squad" || fields.Length is < 2 or > 5 ||
+            !fields[0].StartsWith(forumPrefix, StringComparison.Ordinal) ||
+            !fields[1].StartsWith("task=", StringComparison.Ordinal) || !SquadId(fields[1][5..]))
+            return false;
+        string forumKey = fields[0][forumPrefix.Length..];
+        if (forumKey.Length is < 1 or > 249 ||
+            !forumKey.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_'))
             return false;
         var revisions = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string field in fields.Skip(1))
+        foreach (string field in fields.Skip(2))
         {
             int separator = field.IndexOf('=');
             if (separator < 0)

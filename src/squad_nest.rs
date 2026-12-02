@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 
 const MAX_BINDING: u64 = 16 * 1024;
 const MAX_BEARER: u64 = 8192;
-const LOOKUP: Mutex<()> = Mutex::new(());
+static LOOKUP: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {

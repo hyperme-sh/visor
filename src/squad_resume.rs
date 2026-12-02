@@ -151,24 +151,6 @@ impl ResumeRequest {
         Ok(value)
     }
 
-    fn post(
-        &self,
-        session: &ureq::Agent,
-        authorization: &str,
-        body: Value,
-    ) -> Result<ureq::Response, &'static str> {
-        let response = session
-            .post(self.url.as_str())
-            .set("Authorization", authorization)
-            .set("Content-Type", "application/json")
-            .send_string(&body.to_string())
-            .map_err(|_| "Squad refused the enrolled task or is unavailable")?;
-        if response.status() != 200 {
-            return Err("Squad refused the enrolled task or is unavailable");
-        }
-        Ok(response)
-    }
-
     fn artifact_body(&self, action: &str, task: &str, revision: &str) -> Value {
         json!({"action":action, "forum":self.forum, "taskId":task, "revisionId":revision})
     }
@@ -292,7 +274,28 @@ fn read_bearer(input: impl Read) -> Result<Zeroizing<String>, &'static str> {
 pub(super) fn run(
     args: impl Iterator<Item = String>,
     input: impl Read,
+    out: impl Write,
+) -> ExitCode {
+    let session = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(Duration::from_secs(15))
+        .build();
+    run_with_transport(args, input, out, |url, authorization, body| {
+        let response = session
+            .post(url.as_str())
+            .set("Authorization", authorization)
+            .set("Content-Type", "application/json")
+            .send_string(&body.to_string())
+            .map_err(|_| "Squad refused the enrolled task or is unavailable")?;
+        Ok((response.status(), response.into_reader()))
+    })
+}
+
+fn run_with_transport(
+    args: impl Iterator<Item = String>,
+    input: impl Read,
     mut out: impl Write,
+    mut post: impl FnMut(&Url, &str, Value) -> Result<(u16, Box<dyn Read + Send + Sync>), &'static str>,
 ) -> ExitCode {
     let request = match ResumeRequest::parse(&args.collect::<Vec<_>>()) {
         Ok(request) => request,
@@ -304,13 +307,12 @@ pub(super) fn run(
     let result = (|| {
         let token = read_bearer(input)?;
         let authorization = Zeroizing::new(format!("Bearer {}", token.as_str()));
-        let session = ureq::AgentBuilder::new()
-            .redirects(0)
-            .timeout(Duration::from_secs(15))
-            .build();
         let context = request.read(|body, limit| {
-            let response = request.post(&session, authorization.as_str(), body)?;
-            bounded_json(response.into_reader(), limit)
+            let (status, response) = post(&request.url, authorization.as_str(), body)?;
+            if status != 200 {
+                return Err("Squad refused the enrolled task or is unavailable");
+            }
+            bounded_json(response, limit)
         })?;
         serde_json::to_writer(&mut out, &context).map_err(|_| "could not write Squad context")?;
         writeln!(out).map_err(|_| "could not write Squad context")
@@ -338,6 +340,103 @@ mod tests {
             DELIVERY.into(),
             format!("{}.{}", "a".repeat(43), "b".repeat(43)),
         ]
+    }
+
+    #[test]
+    fn enrolled_task_contract_preserves_task_after_restart_and_refuses_ineligible_resumes() {
+        const NODE: &str = "b213d69b-ba64-4e6a-8c9b-e0bd5db4234a";
+        const REVISION: &str = "a43d9524-9404-493a-8501-92bc81bb1a56";
+        let origin = "https://squad.example.test";
+        let base = args(origin);
+        let agent = base[3].clone();
+        let saved = json!({
+            "changed":true, "cursor":9, "taskId":TASK, "planeTaskId":DELIVERY,
+            "delegate":agent, "branch":[{"id":NODE}],
+            "sources":["https://sources.example.test/brief"],
+            "handoff":{"note":"Review the existing brief"}
+        });
+        let reassigned = std::cell::Cell::new(false);
+        let mut calls = 0;
+        let mut fixture = |url: &Url, authorization: &str, body: Value| {
+            calls += 1;
+            assert_eq!(url.origin().ascii_serialization(), origin);
+            assert_eq!(url.query(), None);
+            let selected_forum = format!("/api/squad/{}/project", body["forum"].as_str().unwrap());
+            assert_eq!(url.path(), selected_forum);
+            let (status, data) = match (body["forum"].as_str(), authorization, reassigned.get()) {
+                (Some("forum_partner_fixture"), "Bearer current.fixture", false) => {
+                    match body["action"].as_str() {
+                        Some("resume") if body["since"] == 0 => {
+                            assert_eq!(body["planeTaskId"], DELIVERY);
+                            (200, saved.clone())
+                        }
+                        Some("resume") => {
+                            assert_eq!(body["since"], 9);
+                            (200, json!({"changed":false, "cursor":9, "taskId":TASK}))
+                        }
+                        Some("brief-read") | Some("workbook-read") => {
+                            assert_eq!(body["taskId"], TASK);
+                            assert_eq!(body["revisionId"], REVISION);
+                            (200, json!({
+                                "brief":{"id":NODE,"taskId":TASK,"selected":{"id":REVISION,"markdown":"Prior draft"}},
+                                "workbook":{"id":NODE,"taskId":TASK,"selected":{"id":REVISION,"inputs":{}},
+                                    "sheet":"Pricing","totalCell":"B5","totalCents":100},
+                            }))
+                        }
+                        _ => panic!("unexpected project action"),
+                    }
+                }
+                (Some("forum_other"), _, _) => (404, json!({})),
+                (_, "Bearer current.fixture", true) => (404, json!({})),
+                _ => (403, json!({})),
+            };
+            Ok((status, Box::new(std::io::Cursor::new(data.to_string())) as Box<dyn Read + Send + Sync>))
+        };
+        let mut out = Vec::new();
+        let mut first = base.clone();
+        first.extend(["0", TASK, "--sources", REVISION, REVISION].map(String::from));
+        assert_eq!(
+            run_with_transport(first.into_iter(), &b"current.fixture\n"[..], &mut out, &mut fixture),
+            ExitCode::SUCCESS
+        );
+        let first: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(first["context"], saved);
+        assert_eq!(first["brief"]["selected"]["id"], REVISION);
+        assert_eq!(first["workbook"]["selected"]["id"], REVISION);
+
+        let mut restarted = base.clone();
+        restarted.extend([first["context"]["cursor"].to_string(), TASK.into()]);
+        out.clear();
+        assert_eq!(
+            run_with_transport(restarted.into_iter(), &b"current.fixture\n"[..], &mut out, &mut fixture),
+            ExitCode::SUCCESS
+        );
+        let restarted: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(restarted, json!({"changed":false,"cursor":9,"taskId":TASK}));
+
+        let mut wrong_forum = base.clone();
+        wrong_forum[1] = "forum_other".into();
+        for (input, bearer) in [
+            (wrong_forum, "current.fixture"),
+            (base.clone(), "stale.fixture"),
+            (base.clone(), "revoked.fixture"),
+        ] {
+            out.clear();
+            assert_eq!(
+                run_with_transport(input.into_iter(), bearer.as_bytes(), &mut out, &mut fixture),
+                ExitCode::from(1)
+            );
+            assert!(out.is_empty());
+        }
+        // The previous grant may remain valid for the forum after its delivery is replaced.
+        reassigned.set(true);
+        out.clear();
+        assert_eq!(
+            run_with_transport(base.into_iter(), &b"current.fixture\n"[..], &mut out, fixture),
+            ExitCode::from(1)
+        );
+        assert!(out.is_empty());
+        assert_eq!(calls, 8);
     }
 
     #[test]

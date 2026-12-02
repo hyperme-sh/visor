@@ -389,7 +389,10 @@ pub fn render(
             (bug_label, Action::ToggleBugCursor),
         ];
         for (label, action) in rows {
-            if matches!(action, Action::OpenSessionCli | Action::OpenSessionForum | Action::OpenSessionEditor) && !matches!(pose, Pose::Active { .. }) {
+            if matches!(
+                action,
+                Action::OpenSessionCli | Action::OpenSessionForum | Action::OpenSessionEditor | Action::OpenSquadNest
+            ) && !matches!(pose, Pose::Active { .. }) {
                 continue;
             }
             let row = text_card(

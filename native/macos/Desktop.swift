@@ -525,14 +525,24 @@ private func squadDestinationID(_ value: Substring) -> Bool {
     return version >= "1" && version <= "8" && "89ab".contains(variant)
 }
 
+private func squadForumID(_ value: Substring) -> Bool {
+    guard value.hasPrefix("forum_p_") else { return false }
+    let parts = value.dropFirst(8).split(separator: "_", omittingEmptySubsequences: false)
+    return parts.count == 2 && parts[0].utf8.count == 128 && parts[1].utf8.count == 32
+        && parts.allSatisfy { part in part.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
+}
+
 private func squadDestinationQuery(_ parts: URLComponents) -> Bool {
     guard let query = parts.percentEncodedQuery else { return true }
     let fields = query.split(separator: "&", omittingEmptySubsequences: false)
-    guard parts.percentEncodedPath == "/feed/squad/live", fields.count <= 4,
-          let task = fields.first, task.hasPrefix("task="), squadDestinationID(task.dropFirst(5)) else { return false }
+    guard parts.percentEncodedPath == "/feed/squad", fields.count <= 5,
+          let forum = fields.first, forum.hasPrefix("forum="), squadForumID(forum.dropFirst(6)) else { return false }
+    if fields.count == 1 { return true }
+    let task = fields[1]
+    guard task.hasPrefix("task="), squadDestinationID(task.dropFirst(5)) else { return false }
     let revisionKeys: Set<Substring> = ["briefRevision", "workbookRevision", "previewRevision"]
     var seen: Set<Substring> = []
-    for field in fields.dropFirst() {
+    for field in fields.dropFirst(2) {
         let pair = field.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
         guard pair.count == 2, revisionKeys.contains(pair[0]), squadDestinationID(pair[1]),
               seen.insert(pair[0]).inserted else { return false }
@@ -705,17 +715,21 @@ func selfTest() throws {
     try verifyNativeUnit(destination("https://forum.example.test/t/123")?.absoluteString == "https://forum.example.test/t/123")
     let task = "227c4510-9847-47c4-84ac-11cdf847099c"
     let revision = "703f3281-025b-4da5-a7a9-50114e6a6246"
-    let squadLink = "https://forum.example.test/feed/squad/live?task=" + task
-    for value in [squadLink, squadLink + "&briefRevision=" + revision, squadLink + "&workbookRevision=" + revision,
+    let forum = "forum_p_" + String(repeating: "a", count: 128) + "_" + String(repeating: "b", count: 32)
+    let squadRoot = "https://forum.example.test/feed/squad?forum=" + forum
+    let squadLink = squadRoot + "&task=" + task
+    for value in [squadRoot, squadLink, squadLink + "&briefRevision=" + revision, squadLink + "&workbookRevision=" + revision,
                   squadLink + "&previewRevision=" + revision + "&workbookRevision=" + revision] {
         try verifyNativeUnit(destination(value)?.absoluteString == value)
     }
-    for value in [squadLink + "&token=x", squadLink + "&task=" + task,
+    for value in [squadLink + "&token=x", squadLink + "&task=" + task, squadLink + "&forum=" + forum,
+                  squadRoot + "&previewRevision=" + revision, "https://forum.example.test/feed/squad?forum=" + forum.uppercased(),
+                  "https://forum.example.test/feed/squad?task=" + task,
                   squadLink + "&briefRevision=" + revision + "&briefRevision=" + revision,
                   squadLink + "&briefRevision=" + revision + "&", squadLink + "&%62riefRevision=" + revision,
                   squadLink + "&workbookRevision=" + revision.uppercased(), squadLink + "&previewRevision=",
                   "https://forum.example.test/t/1?task=" + task,
-                  "https://forum.example.test/feed/squad/live?previewRevision=" + revision + "&task=" + task] {
+                  squadRoot + "&previewRevision=" + revision + "&task=" + task] {
         try verifyNativeUnit(destination(value) == nil)
     }
     try verifyNativeUnit(destination(squadLink + "&previewRevision=" + revision, current: other) == nil)

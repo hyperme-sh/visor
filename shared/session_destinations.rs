@@ -37,7 +37,8 @@ pub fn configured(dir: &Path, session: &str, destination: Destination) -> Result
     if text.len() > 65536 {
         return Err("Companion configuration is too large".into());
     }
-    let table: toml::Value = toml::from_str(&text).map_err(|_| "Invalid companion configuration")?;
+    let table: toml::Value =
+        toml::from_str(&text).map_err(|_| "Invalid companion configuration")?;
     let key = match destination {
         Destination::Forum => "forum_url",
         Destination::Editor => "workspace",
@@ -57,23 +58,45 @@ fn squad_id(value: &str) -> bool {
         && matches!(value.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
 }
 
-fn squad_task_query(path: &str, query: &str) -> bool {
-    if path != "/feed/squad/live" {
+fn squad_forum_id(value: &str) -> bool {
+    value
+        .strip_prefix("forum_p_")
+        .and_then(|value| value.split_once('_'))
+        .is_some_and(|(owner, suffix)| {
+            owner.len() == 128
+                && suffix.len() == 32
+                && owner
+                    .bytes()
+                    .chain(suffix.bytes())
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
+fn squad_query(path: &str, query: &str) -> bool {
+    if path != "/feed/squad" {
         return false;
     }
     let mut fields = query.split('&');
     if !fields
         .next()
-        .and_then(|field| field.strip_prefix("task="))
-        .is_some_and(squad_id)
+        .and_then(|field| field.strip_prefix("forum="))
+        .is_some_and(squad_forum_id)
     {
+        return false;
+    }
+    let Some(task) = fields.next() else {
+        return true;
+    };
+    if !task.strip_prefix("task=").is_some_and(squad_id) {
         return false;
     }
     let mut revisions = std::collections::HashSet::new();
     fields.all(|field| {
         field.split_once('=').is_some_and(|(key, value)| {
-            matches!(key, "briefRevision" | "workbookRevision" | "previewRevision")
-                && squad_id(value)
+            matches!(
+                key,
+                "briefRevision" | "workbookRevision" | "previewRevision"
+            ) && squad_id(value)
                 && revisions.insert(key)
         })
     })
@@ -90,11 +113,13 @@ fn resolve(value: &str, destination: Destination) -> Result<Launch, String> {
                 || url.host_str().is_none()
                 || !url.username().is_empty()
                 || url.password().is_some()
-                || url.query().is_some_and(|query| !squad_task_query(url.path(), query))
+                || url
+                    .query()
+                    .is_some_and(|query| !squad_query(url.path(), query))
                 || url.fragment().is_some()
             {
                 return Err(
-                    "Forum destination must be HTTPS without credentials or fragments. Only Squad task links may include a query.".into(),
+                    "Forum destination must be HTTPS without credentials or fragments. Only Squad links may include a query.".into(),
                 );
             }
             Ok(Launch {
@@ -152,8 +177,11 @@ mod tests {
     fn forum_allows_only_canonical_squad_task_and_revision_queries() {
         let task = "227c4510-9847-47c4-84ac-11cdf847099c";
         let revision = "703f3281-025b-4da5-a7a9-50114e6a6246";
-        let url = format!("https://forum.example.test/feed/squad/live?task={task}");
+        let forum = format!("forum_p_{}_{}", "a".repeat(128), "b".repeat(32));
+        let root = format!("https://forum.example.test/feed/squad?forum={forum}");
+        let url = format!("{root}&task={task}");
         for value in [
+            root.clone(),
             url.clone(),
             format!("{url}&briefRevision={revision}"),
             format!("{url}&workbookRevision={revision}"),
@@ -163,6 +191,13 @@ mod tests {
         }
         for value in [
             format!("https://forum.example.test/t/1?task={task}"),
+            format!("https://forum.example.test/feed/squad?task={task}"),
+            format!(
+                "https://forum.example.test/feed/squad?forum={}",
+                forum.to_uppercase()
+            ),
+            format!("{root}&previewRevision={revision}"),
+            format!("{url}&forum={forum}"),
             format!("{url}&token=x"),
             format!("{url}&task={task}"),
             format!("{url}&briefRevision={revision}&briefRevision={revision}"),
@@ -170,10 +205,10 @@ mod tests {
             format!("{url}&%62riefRevision={revision}"),
             format!("{url}&workbookRevision={}", revision.to_uppercase()),
             format!("{url}&previewRevision="),
-            format!("https://forum.example.test/feed/squad/live?previewRevision={revision}&task={task}"),
+            format!("{root}&previewRevision={revision}&task={task}"),
             format!("{url}#fragment"),
-            format!("https://forum.example.test/feed/squad/live?task={}", task.to_uppercase()),
-            "https://forum.example.test/feed/squad/live?task=00000000-0000-0000-0000-000000000000".into(),
+            format!("{root}&task={}", task.to_uppercase()),
+            format!("{root}&task=00000000-0000-0000-0000-000000000000"),
         ] {
             assert!(resolve(&value, Destination::Forum).is_err(), "{value}");
         }
@@ -195,9 +230,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("visor-destinations-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let id = "00000000-0000-4000-8000-000000000001";
+        let forum = format!("forum_p_{}_{}", "a".repeat(128), "b".repeat(32));
         std::fs::write(
             dir.join("companion.toml"),
-            format!("[sessions.\"{id}\"]\nforum_url = \"https://forum.example.test/feed/squad/live?task={id}&previewRevision=703f3281-025b-4da5-a7a9-50114e6a6246\"\n"),
+            format!("[sessions.\"{id}\"]\nforum_url = \"https://forum.example.test/feed/squad?forum={forum}&task={id}&previewRevision=703f3281-025b-4da5-a7a9-50114e6a6246\"\n"),
         )
         .unwrap();
         assert!(configured(&dir, id, Destination::Forum).is_ok());

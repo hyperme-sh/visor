@@ -100,16 +100,21 @@ internal static class Contracts
             Refuses(() => Destinations.Resolve(null, selected, selected, false));
             const string task = "227c4510-9847-47c4-84ac-11cdf847099c";
             const string revision = "703f3281-025b-4da5-a7a9-50114e6a6246";
-            string squadLink = $"https://forum.example.test/feed/squad/live?task={task}";
-            foreach (string url in new[] { squadLink, $"{squadLink}&briefRevision={revision}",
+            string forum = $"forum_p_{new string('a', 128)}_{new string('b', 32)}";
+            string squadRoot = $"https://forum.example.test/feed/squad?forum={forum}";
+            string squadLink = $"{squadRoot}&task={task}";
+            foreach (string url in new[] { squadRoot, squadLink, $"{squadLink}&briefRevision={revision}",
                 $"{squadLink}&workbookRevision={revision}", $"{squadLink}&previewRevision={revision}&workbookRevision={revision}" })
                 Require(Destinations.Resolve(DestinationResponse(url), selected, selected, false) == url);
             foreach (string url in new[] { squadLink + "&token=x", squadLink + "&task=" + task,
+                $"{squadLink}&forum={forum}", $"{squadRoot}&previewRevision={revision}",
+                $"https://forum.example.test/feed/squad?forum={forum.ToUpperInvariant()}",
+                $"https://forum.example.test/feed/squad?task={task}",
                 $"{squadLink}&briefRevision={revision}&briefRevision={revision}", $"{squadLink}&briefRevision={revision}&",
                 $"{squadLink}&%62riefRevision={revision}", $"{squadLink}&workbookRevision={revision.ToUpperInvariant()}",
-                squadLink + "&previewRevision=", $"https://forum.example.test/feed/squad/live?previewRevision={revision}&task={task}",
-                squadLink + "#fragment", "https://forum.example.test/feed/squad/live?task=" + task.ToUpperInvariant(),
-                "https://forum.example.test/t/1?task=" + task, "https://forum.example.test/feed/squad/live?" })
+                squadLink + "&previewRevision=", $"{squadRoot}&previewRevision={revision}&task={task}",
+                squadLink + "#fragment", squadRoot + "&task=" + task.ToUpperInvariant(),
+                "https://forum.example.test/t/1?task=" + task, "https://forum.example.test/feed/squad?" })
                 Refuses(() => Destinations.Resolve(DestinationResponse(url), selected, selected, false));
             foreach (string? url in new string?[] { null, "file:///C:/Windows", "http://example.test", "https://user:secret@example.test", "https://example.test/?token=x", "https://example.test/#x", "https://example.test/\n" })
                 Refuses(() => Destinations.Resolve(DestinationResponse(url), selected, selected, false));

@@ -35,7 +35,10 @@ extern "C" fn on_stop(_: i32) {
     STOP.store(true, Ordering::SeqCst);
 }
 
+type NestReply = (String, Result<Option<String>, String>);
+
 struct App {
+    squad_nest: Option<mpsc::Receiver<NestReply>>,
     sprites: Sprites,
     voice: Voice,
     presentation: settings::Presentation,
@@ -110,6 +113,7 @@ pub fn run() -> Result<(), String> {
         menu: false,
         compact: settings::compact_mode(&config),
         session_id: None,
+        squad_nest: None,
         selected_approval: None,
         guarded_resume_failed: Arc::new(AtomicBool::new(false)),
         eyes_follow: settings::eyes_follow_pointer(&config),
@@ -428,6 +432,7 @@ fn show(mut app: App, mut art: pointer::Art) -> Result<(), String> {
                         }
                         app.scroll = draw::clamp_scroll(app.scroll, scene.scroll_max);
                     }
+                    3 if app.compact && !app.machine.asking() => app.menu = !app.menu,
                     1 => click = Some((i32::from(press.event_x), i32::from(press.event_y))),
                     _ => {}
                 }
@@ -499,6 +504,7 @@ fn show(mut app: App, mut art: pointer::Art) -> Result<(), String> {
             app.session_id = None;
             app.pose = Pose::Idle;
         }
+        complete_squad_nest(&mut app);
         let signals = presentation::signals(
             mascot,
             app.machine.phase() == Phase::Paused,
@@ -840,8 +846,15 @@ fn on_click(
                 note_user_input(app, effect);
             }
             BugClick::Ignore => {}
+            BugClick::ToggleMenu if app.compact && !app.menu && app.session_id.is_some() => {
+                start_squad_nest(app);
+            }
             BugClick::ToggleMenu => app.menu = !app.menu,
         },
+        Action::OpenSquadNest => {
+            app.menu = false;
+            start_squad_nest(app);
+        }
         Action::ContinueAutomation => {
             let effect = app.machine.continue_now(now_ms);
             note_effect(app, effect);
@@ -1006,6 +1019,45 @@ fn on_click(
             }
         }
     }
+}
+
+fn start_squad_nest(app: &mut App) {
+    if app.squad_nest.is_some() {
+        return;
+    }
+    let Some(session) = app.session_id.clone() else {
+        *app.status.lock().unwrap() = "Open a Visor session to find its Squad forum.".into();
+        return;
+    };
+    let (send, receive) = mpsc::channel();
+    app.squad_nest = Some(receive);
+    std::thread::spawn(move || {
+        let result = crate::visor::squad_nest_request(&session);
+        let _ = send.send((session, result));
+    });
+}
+
+fn complete_squad_nest(app: &mut App) {
+    let Some(reply) = &app.squad_nest else { return; };
+    let result = reply.try_recv();
+    if matches!(&result, Err(mpsc::TryRecvError::Empty)) {
+        return;
+    }
+    app.squad_nest = None;
+    let Ok((session, result)) = result else { return; };
+    if app.session_id.as_deref() != Some(session.as_str()) {
+        return;
+    }
+    let message = match result {
+        Ok(Some(destination)) if open_url(&destination).is_ok() => return,
+        Ok(Some(_)) => "Could not open the Squad forum.".into(),
+        Ok(None) => {
+            app.menu = true;
+            "Configure squad-nest.json to open a Squad forum.".into()
+        }
+        Err(message) => message,
+    };
+    *app.status.lock().unwrap() = message;
 }
 
 fn pointer_in_window(conn: &RustConnection, window: u32) -> Option<(i32, i32)> {

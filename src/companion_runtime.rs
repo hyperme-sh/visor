@@ -384,6 +384,19 @@ impl Runtime {
     pub fn observer(&self) -> &Observer {
         &self.observer
     }
+    pub(crate) fn squad_companions(&self) -> Result<Vec<Scope>, Error> {
+        let manager = self.manager.lock().map_err(|_| Error::Backend)?;
+        Ok(manager
+            .snapshots()
+            .into_iter()
+            .filter(|row| {
+                row.allocation.kind == Kind::Container
+                    && row.phase != crate::companion_manager::Phase::Quarantined
+            })
+            .map(|row| row.allocation.scope)
+            .collect())
+    }
+
     pub fn request(&self, body: Value) -> Result<Value, Error> {
         let action = body["action"].as_str().ok_or(Error::Invalid)?;
         let mut manager = self.manager.lock().map_err(|_| Error::Backend)?;

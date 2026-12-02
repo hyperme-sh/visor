@@ -32,6 +32,37 @@ session again when clicked. macOS opens the browser or installed Visual Studio
 Code application through its desktop API; it does not require the `code`
 command. A switched or closed session cannot launch a stale destination.
 
-These actions open an existing forum thread or workspace. They do not enroll a
-forum bot or deliver tasks; that transport remains tracked in #31. Native
-PowerShell/WSL launch and the shared nest destination remain in #18/#25/#88.
+## Open the Squad forum
+
+Click the compact Linux icon or the macOS or Windows status icon with a
+session open. The companion menu also offers **Open Squad forum**. Right-click
+the icon for controls. On Linux a click still follows the automation prompt
+when desktop access needs attention.
+
+Use the Squad's **Agent access** page to enroll the agent with Visor nest
+access, then put `squad-nest.json` in the Visor config directory. The directory
+and file must be private to your desktop account. Configure one current set
+with these fields:
+
+| Field | Value |
+| --- | --- |
+| `origin` | Canonical HTTPS site origin, with no trailing slash |
+| `forum` | Minted forum ID copied from the Squad URL |
+| `tenant`, `machineId`, `setId`, `setGeneration` | Site tenant UUID and owner-assigned machine, set and set-generation UUIDs |
+| `native` | Object with the enrolled SEA `principal`, owner-assigned UUIDs for `companion` and `generation`, and the current Visor `session` UUID |
+| `managed` | Optional array of objects in the same format, using the allocation coordinates shown by Linux companion management |
+| `external` | Optional array of SEA public principals participating outside the machine |
+| `bearerProvider` | Object with an absolute executable path in `program` and an optional array of literal `args` |
+
+Use the enrolled s3r.ch agent client as the provider. Its arguments should
+invoke `IDENTITY_CONFIG session --visor-nest` with the identity configuration
+for the same HTTPS origin and forum. Keep the agent's key in the client's
+private identity store. The provider writes only the short-lived bearer to
+stdout. The desktop uses it once for the forum resolver, opens the returned
+forum URL using your browser's login, and never gives the browser the bearer.
+
+The resolver sends the configured set for the current native session and
+includes a registered Linux guest only while its exact allocation is active.
+Update the registration and set generation when replacing a companion or
+switching the native session. The site checks delegation and roster access.
+A refused lookup or a session change gives Visor no URL to open.

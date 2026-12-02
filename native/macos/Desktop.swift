@@ -358,7 +358,7 @@ func nativeCompanionAcceptsClicks(allowed: Bool) -> Bool { !allowed }
     private var usageLabel: NSTextField?
     var windowNumber: Int? { panel?.windowNumber }
     var enabled = true
-    func configure(target: AnyObject, action: Selector) {
+    func configure(target: AnyObject, action: Selector, menu: NSMenu) {
         guard panel == nil else { return }
         let window = NSPanel(contentRect: CGRect(x: 24, y: 24, width: 88, height: 96),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -370,7 +370,8 @@ func nativeCompanionAcceptsClicks(allowed: Bool) -> Bool { !allowed }
         let icon = NSButton(frame: CGRect(x: 16, y: 32, width: 56, height: 56))
         icon.isBordered = false; icon.imagePosition = .imageOnly
         icon.imageScaling = .scaleProportionallyUpOrDown; icon.target = target; icon.action = action
-        icon.setAccessibilityLabel("Hypermesh companion controls")
+        icon.menu = menu
+        icon.setAccessibilityLabel("Open Squad forum")
         content.addSubview(icon); button = icon
         let state = NSTextField(labelWithString: "Off")
         state.frame = CGRect(x: 4, y: 18, width: 80, height: 16); state.alignment = .center
@@ -397,10 +398,6 @@ func nativeCompanionAcceptsClicks(allowed: Bool) -> Bool { !allowed }
         }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         if !panel.isVisible { panel.orderFrontRegardless() }
-    }
-    func showMenu(_ menu: NSMenu) {
-        guard let button else { return }
-        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: button.bounds.maxY), in: button)
     }
     func hide() { panel?.orderOut(nil) }
 }

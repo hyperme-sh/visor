@@ -39,6 +39,13 @@ fn identity_part(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
 }
 
+fn lower_hex(value: &str, length: usize) -> bool {
+    value.len() == length
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 impl ResumeRequest {
     fn parse(args: &[String]) -> Result<Self, &'static str> {
         let [origin, forum, delivery, agent, tail @ ..] = args else {
@@ -92,21 +99,17 @@ impl ResumeRequest {
         {
             return Err("Squad resume requires a credential-free HTTPS origin");
         }
-        url.set_path("/api/squad/pilot/project");
-
-        let valid_forum = forum.strip_prefix("forum_").is_some_and(|key| {
-            !key.is_empty()
-                && key.len() <= 249
-                && key
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-        });
+        let valid_forum = forum
+            .strip_prefix("forum_p_")
+            .and_then(|value| value.split_once('_'))
+            .is_some_and(|(owner, entropy)| lower_hex(owner, 128) && lower_hex(entropy, 32));
         let valid_agent = agent
             .split_once('.')
             .is_some_and(|(key, suffix)| identity_part(key) && identity_part(suffix));
         if !valid_forum || !canonical_id(delivery) || !valid_agent {
             return Err("invalid Squad forum, Plane task, or enrolled agent");
         }
+        url.set_path(&format!("/api/squad/{forum}/project"));
         Ok(Self {
             url,
             forum: forum.clone(),
@@ -332,10 +335,14 @@ mod tests {
     const TASK: &str = "9f9e472b-07d2-4fb9-a24a-31244ed7daba";
     const DELIVERY: &str = "727c899b-e8c4-8581-b9b1-6b795c2d11e1";
 
+    fn forum_id() -> String {
+        format!("forum_p_{}_{}", "a".repeat(128), "b".repeat(32))
+    }
+
     fn args(origin: &str) -> Vec<String> {
         vec![
             origin.into(),
-            "forum_partner_fixture".into(),
+            forum_id(),
             DELIVERY.into(),
             format!("{}.{}", "a".repeat(43), "b".repeat(43)),
         ]
@@ -346,11 +353,14 @@ mod tests {
         let request = ResumeRequest::parse(&args("https://squad.example.test")).unwrap();
         assert_eq!(
             request.url.as_str(),
-            "https://squad.example.test/api/squad/pilot/project"
+            format!(
+                "https://squad.example.test/api/squad/{}/project",
+                forum_id()
+            )
         );
         assert_eq!(
             request.body(),
-            json!({"action":"resume", "forum":"forum_partner_fixture", "planeTaskId":DELIVERY, "since":0})
+            json!({"action":"resume", "forum":forum_id(), "planeTaskId":DELIVERY, "since":0})
         );
         for origin in [
             "http://squad.example.test",
@@ -359,6 +369,21 @@ mod tests {
             "https://squad.example.test/?query=x",
         ] {
             assert!(ResumeRequest::parse(&args(origin)).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_noncanonical_forum_path_segments() {
+        let mut args = args("https://squad.example.test");
+        for invalid in [
+            "forum_partner_fixture".to_owned(),
+            forum_id().to_uppercase(),
+            format!("{}/other", forum_id()),
+            format!("{}%2fother", forum_id()),
+            format!("{}?forum=other", forum_id()),
+        ] {
+            args[1] = invalid;
+            assert!(ResumeRequest::parse(&args).is_err());
         }
     }
 
@@ -429,7 +454,7 @@ mod tests {
         assert_eq!(
             request.artifact_body("workbook-read", TASK, DELIVERY),
             json!({
-                "action":"workbook-read","forum":"forum_partner_fixture",
+                "action":"workbook-read","forum":forum_id(),
                 "taskId":TASK,"revisionId":DELIVERY,
             })
         );
@@ -521,10 +546,10 @@ mod tests {
             let (action, id, response) = script.next().expect("unexpected Squad request");
             let expected = if action == "resume" {
                 assert_eq!(limit, MAX_CONTEXT_BYTES);
-                json!({"action":action,"forum":"forum_partner_fixture","planeTaskId":id,"since":0})
+                json!({"action":action,"forum":forum_id(),"planeTaskId":id,"since":0})
             } else {
                 assert_eq!(limit, MAX_ARTIFACT_BYTES);
-                json!({"action":action,"forum":"forum_partner_fixture","taskId":TASK,"revisionId":id})
+                json!({"action":action,"forum":forum_id(),"taskId":TASK,"revisionId":id})
             };
             assert_eq!(body, expected);
             Ok(response)

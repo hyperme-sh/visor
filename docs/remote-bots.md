@@ -130,7 +130,9 @@ stdin and close the stream. Set the trusted Squad origin and enrolled SEA
 principal from the harness configuration. Use the Plane task ID on the current
 delivery, rather than the forum's source task ID or delivery nonce.
 
-The command reads the existing Squad project endpoint and writes its compact
+Use the minted user-owned Squad ID (`forum_p_<owner key>_<entropy>`) for
+`FORUM`. The command sends it in both the path
+(`POST /api/squad/{forum}/project`) and the request body. It writes the compact
 JSON response to stdout, including the canonical Squad task ID. Use the returned
 cursor together with the Squad task ID for an incremental read. For a handoff
 or restart, pass cursor zero with the original Squad task ID to read the full

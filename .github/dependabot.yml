@@ -1,0 +1,107 @@
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directories:
+      - "/"
+      - "/ci/mcp-discovery"
+      - "/ci/native-engine"
+      - "/mobile/core"
+      - "/plugins/github-issue"
+      - "/plugins/json-lint"
+      - "/plugins/reference"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      cargo-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/ci/headless"
+      - "/ci/wsl"
+      - "/container"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      docker-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      github-actions-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: "gomod"
+    directory: "/native/windows/launcher"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      gomod-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: "gradle"
+    directories:
+      - "/mobile/android/consumer"
+      - "/mobile/android/library"
+      - "/mobile/android/tunnel"
+      - "/mobile/app/android"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      gradle-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: "npm"
+    directory: "/mobile/app"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: "nuget"
+    directories:
+      - "/native/windows/app"
+      - "/native/windows/contracts"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      nuget-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: "swift"
+    directories:
+      - "/mobile/app/ios/App/CapApp-SPM"
+      - "/mobile/apple/tunnel"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      swift-minor-and-patch:
+        update-types:
+          - minor
+          - patch

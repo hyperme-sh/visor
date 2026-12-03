@@ -2283,6 +2283,11 @@ scenario_uinput_key_pauses_type() {
 import json
 print(json.dumps({"text": "q" * 2000}))
 PY
+  local directory
+  for directory in "$DISPLAY_LOG_DIR" "$PROC" "$REQ_DIR"; do
+    [[ -d $directory && ! -L $directory && -O $directory ]] || die "observer needs a harness-owned directory"
+    chmod_inside go-w "$directory"
+  done
   local attempt code n
   for attempt in 1 2 3; do
     ensure_running
@@ -2291,9 +2296,9 @@ PY
     sleep 0.5
     xev_mark
     local ready="$REQ_DIR/type-observer-$attempt.ready"
-    local evidence="$REQ_DIR/type-observer-$attempt.json"
-    allow_write "$ready" "$evidence" "$PROC/uinput.cmd.lock"
-    rm -f "$ready"
+    local report="$REQ_DIR/type-observer-$attempt.json"
+    allow_write "$PROC/uinput.cmd.lock"
+    remove_inside "$ready" "$report"
     spawn_request observe_type_interrupt "$XEV_AT" "$attempt"
     local observer_pid=$SPAWN_PID
     local spins=0
@@ -2307,7 +2312,7 @@ PY
     wait "$curl_pid" || true
     local observer_ok=0
     wait "$observer_pid" && observer_ok=1
-    cat "$evidence"
+    cat "$report"
     code=$(cat "$REQ_DIR/type.code")
     n=$(sent_after keystrokes)
     echo "attempt $attempt status $code sent ${n:-none}"

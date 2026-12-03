@@ -90,9 +90,13 @@ jobs:
         run: |
           mvn -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy \
             -Dartifact=net.java.dev.jna:jna:5.17.0 -DoutputDirectory="$RUNNER_TEMP/mobile-kotlin"
+          # Trace the checked-in stores before Gradle stages copies for the Android library.
+          android_jar="$ANDROID_HOME/platforms/android-35/android.jar"
           kotlinc "$RUNNER_TEMP/mobile-bindings/uniffi/hypermesh_visor_mobile/hypermesh_visor_mobile.kt" \
-            mobile/tests/Main.kt mobile/tests/AndroidStoreContract.kt mobile/android/EncryptedSessionStore.kt \
-            -classpath "$RUNNER_TEMP/mobile-kotlin/jna-5.17.0.jar" -d "$RUNNER_TEMP/mobile-kotlin/contract.jar"
+            mobile/tests/Main.kt mobile/tests/AndroidStoreContract.kt \
+            mobile/android/AndroidSessionStore.kt mobile/android/EncryptedSessionStore.kt \
+            -classpath "$android_jar:$RUNNER_TEMP/mobile-kotlin/jna-5.17.0.jar" \
+            -d "$RUNNER_TEMP/mobile-kotlin/contract.jar"
 
           gradle="$PWD/mobile/app/android/gradlew"
           trace_flags=(--no-daemon --no-build-cache --rerun-tasks -Pkotlin.incremental=false -Pkotlin.compiler.execution.strategy=in-process)

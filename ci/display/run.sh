@@ -1947,6 +1947,70 @@ PY
   die "stop then resume during injection did not leave running"
 }
 
+scenario_squad_nest_opens_forum() {
+  local fixture=$RUNTIME/nest config=$CONFIG/nest
+  local opener=$fixture/xdg-open opened=$fixture/opened
+  local session forum destination ox oy width height i server_pid companion_pid
+  session=$(read_state session.id)
+  printf -v forum 'forum_p_%0128d_%032d' 1 2
+  destination="https://squad.example.test/feed/squad?forum=$forum"
+
+  allow_write "$fixture" "$config" "$config/companion.toml" "$opener" "$opened" "$opened.tmp"
+  mkdir -m 700 -- "$fixture" "$config"
+  printf 'compact_mode = true\n' >"$config/companion.toml"
+  cat >"$opener" <<'SH'
+#!/bin/sh
+set -eu
+[ "$#" -eq 1 ]
+printf '%s\n' "$1" >"${0%/*}/opened.tmp"
+mv -- "${0%/*}/opened.tmp" "${0%/*}/opened"
+SH
+  chmod u+x "$opener"
+
+  # The companion runs against a private socket and a recording browser opener.
+  # The real daemon and the remaining X11 scenarios keep their own config.
+  spawn_request python3 "$root/ci/display/squad-nest.py" "$fixture" "$session" "$destination"
+  server_pid=$SPAWN_PID
+  for i in $(seq 1 50); do
+    [[ -S $fixture/companion.sock ]] && break
+    sleep 0.1
+  done
+  [[ -S $fixture/companion.sock ]] || die "Squad nest fixture did not listen"
+  warp 10 10
+  spawn_request env PATH="$fixture:$PATH" HYPERMESH_RUNTIME_DIR="$fixture" \
+    HYPERMESH_CONFIG_DIR="$config" "$COMPANION_BIN"
+  companion_pid=$SPAWN_PID
+  for i in $(seq 1 50); do
+    if [[ -f $fixture/polled ]] && xwininfo -name Hypermesh >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.1
+  done
+  [[ -f $fixture/polled ]] || die "Companion did not poll the fixture session"
+
+  # Compact icons are anchored at the lower right, even when hover expands them.
+  read -r ox oy < <(window_origin)
+  read -r width height < <(xwininfo -name Hypermesh | awk '
+    /^  Width:/ { width = $2 }
+    /^  Height:/ { height = $2 }
+    END { print width, height }
+  ')
+  [[ $width == 96 && $height -gt 30 ]] || die "Companion did not start in compact mode"
+  warp "$((ox + width - 20))" "$((oy + height - 20))"
+  uinput_cmd click
+
+  for i in $(seq 1 80); do
+    [[ -f $opened ]] && break
+    sleep 0.1
+  done
+  [[ -f $opened ]] || die "Clicking the compact icon did not launch the browser"
+  [[ $(cat "$opened") == "$destination" ]] || die "Nest opened a different Squad destination"
+  kill -TERM "$companion_pid" "$server_pid"
+  wait "$companion_pid" "$server_pid" 2>/dev/null || true
+  allow_write "$SCENARIO_BG"
+  : >"$SCENARIO_BG"
+}
+
 scenario_off_bug_toggles_menu() {
   ensure_companion
   ensure_off
@@ -2676,10 +2740,10 @@ X11_SCENARIOS=(
   other-user-cannot-drive
 )
 
-# The manager fixture is owned by Infra and runs only in its existing X11 lane.
-# Installed-package CI keeps its existing display cases and does not create it.
-if [[ ${NIGHTLY_SUITE:-} == visor-x11 && -n ${NIGHTLY_FRAMEWORK_ROOT:-} ]]; then
-  X11_SCENARIOS+=(managed-companions)
+# Keep these scenarios in the central source lane. Run the Nest with the
+# fixture companion before any other scenario opens a companion window.
+if [[ $BINARY_MODE == source && ${NIGHTLY_SUITE:-} == visor-x11 && -n ${NIGHTLY_FRAMEWORK_ROOT:-} ]]; then
+  X11_SCENARIOS=(squad-nest-opens-forum "${X11_SCENARIOS[@]}" managed-companions)
 fi
 
 WAYLAND_SCENARIOS=(

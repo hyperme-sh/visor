@@ -29,7 +29,7 @@ internal sealed class Companion : Form
     private int inputPending;
     private long lastInput, approvalBaseline = -1;
     private bool polling, approving, resuming, closing, started, selecting;
-    private bool engineConnected, loadingPacks, packBusy;
+    private bool engineConnected, loadingPacks, packBusy, nestBusy;
     private ulong? selectedEpoch;
     private string purpose = "";
     private string phase = "off", message = "Desktop access is off", usage = "No response usage yet";
@@ -57,6 +57,7 @@ internal sealed class Companion : Form
         packMenu.DropDownItems.Add("Browse community packs", null, async (_, _) => await ChangePack("catalog"));
         packMenu.DropDownItems.Add("Remove installed pack", null, async (_, _) => await ChangePack("remove"));
         menu.Items.Add(packMenu);
+        menu.Items.Add("Open Squad forum", null, async (_, _) => await OpenSquadNest());
         menu.Items.Add("Open session forum", null, async (_, _) => await OpenDestination(false));
         menu.Items.Add("Open workspace in VS Code", null, async (_, _) => await OpenDestination(true));
         menu.Items.Add("Session CLI in PowerShell", null, async (_, _) => await OpenTerminal(false));
@@ -103,7 +104,13 @@ internal sealed class Companion : Form
         menu.Items.Add("Pause", null, (_, _) => Pause("Paused by you"));
         menu.Items.Add("Stop", null, (_, _) => Stop());
         menu.Items.Add("Quit Visor", null, (_, _) => Close());
-        tray.ContextMenuStrip = menu; tray.DoubleClick += (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
+        tray.ContextMenuStrip = menu;
+        tray.MouseClick += async (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (consent.Selected == null) { Show(); WindowState = FormWindowState.Normal; Activate(); }
+            else await OpenSquadNest();
+        };
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) Hide(); };
         Shown += (_, _) => Start();
         timer.Tick += async (_, _) => await Poll();
@@ -182,6 +189,31 @@ internal sealed class Companion : Form
         nint handle = bitmap.GetHicon();
         try { return (Icon)Icon.FromHandle(handle).Clone(); }
         finally { Win32.DestroyIcon(handle); }
+    }
+    private async Task OpenSquadNest()
+    {
+        if (!started || closing || !engineConnected || nestBusy || consent.Selected is not { } selected) return;
+        nestBusy = true;
+        try
+        {
+            JsonElement? response = await Engine.Control("squad-nest", selected);
+            if (closing || !engineConnected || consent.Selected != selected) return;
+            if (!Success(response)) throw new InvalidOperationException();
+            JsonElement body = Body(response);
+            if (body.GetProperty("session").GetString() != selected ||
+                body.GetProperty("destination").GetString() is not { } destination)
+                throw new InvalidOperationException();
+            Destinations.Open(destination, false);
+        }
+        catch
+        {
+            if (!closing && consent.Selected == selected)
+            {
+                message = "Squad forum unavailable. Check squad-nest.json and forum enrollment.";
+                UpdateStatus();
+            }
+        }
+        finally { nestBusy = false; }
     }
     private async Task OpenDestination(bool editor)
     {

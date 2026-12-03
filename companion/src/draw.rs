@@ -40,6 +40,7 @@ pub enum Action {
     McpServers,
     McpTrust,
     McpDoctor,
+    OpenSquadNest,
     McpStatus,
     McpConnections,
     ChooseSession,
@@ -367,6 +368,7 @@ pub fn render(
             ("Companion packs", Action::CompanionPacks),
             ("Session CLI", Action::OpenSessionCli),
             ("Session forum", Action::OpenSessionForum),
+            ("Open Squad forum", Action::OpenSquadNest),
             ("Session in VS Code", Action::OpenSessionEditor),
             ("Open CLI", Action::OpenCli),
             ("Human feedback", Action::Feedback),
@@ -387,7 +389,10 @@ pub fn render(
             (bug_label, Action::ToggleBugCursor),
         ];
         for (label, action) in rows {
-            if matches!(action, Action::OpenSessionCli | Action::OpenSessionForum | Action::OpenSessionEditor) && !matches!(pose, Pose::Active { .. }) {
+            if matches!(
+                action,
+                Action::OpenSessionCli | Action::OpenSessionForum | Action::OpenSessionEditor | Action::OpenSquadNest
+            ) && !matches!(pose, Pose::Active { .. }) {
                 continue;
             }
             let row = text_card(

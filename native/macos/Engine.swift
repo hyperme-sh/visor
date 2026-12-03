@@ -41,6 +41,9 @@ private func desktopCallback(_ bytes: UnsafePointer<UInt8>?, _ count: Int, _ out
 @MainActor final class NativeRuntime: NSObject, NSApplicationDelegate {
     static let shared = NativeRuntime()
     private let queue = DispatchQueue(label: "sh.hyperme.visor.internal-control")
+    private let nestQueue = DispatchQueue(label: "sh.hyperme.visor.squad-nest")
+    private var nestBusy = false
+    private var companionMenu: NSMenu?
     private var timer: Timer?
     private var packTimer: Timer?
     private let packs = NativeCompanionPacks()
@@ -138,8 +141,15 @@ private func desktopCallback(_ bytes: UnsafePointer<UInt8>?, _ count: Int, _ out
         let floating = NSMenuItem(title: "Show floating companion", action: #selector(toggleFloating), keyEquivalent: "")
         floating.target = self; menu.insertItem(floating, at: 1); floatingItem = floating
         NativeCompanionPanel.shared.enabled = companionSettings.visible
-        NativeCompanionPanel.shared.configure(target: self, action: #selector(openCompanionMenu))
-        statusItem?.menu = menu
+        let nest = NSMenuItem(title: "Open Squad forum", action: #selector(openSquadNest), keyEquivalent: "")
+        nest.target = self; menu.insertItem(nest, at: 2)
+        companionMenu = menu
+        NativeCompanionPanel.shared.configure(target: self, action: #selector(openSquadNest), menu: menu)
+        if let button = statusItem?.button {
+            button.target = self
+            button.action = #selector(statusClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
         installMonitor()
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
                      NSWorkspace.sessionDidResignActiveNotification] {
@@ -194,7 +204,8 @@ private func desktopCallback(_ bytes: UnsafePointer<UInt8>?, _ count: Int, _ out
         }
     }
     private func control(_ action: String, session: String? = nil, pauseEpoch: UInt64? = nil, selection: [String:String]? = nil, decision: [String:String]? = nil, server: String? = nil, completion: @escaping @MainActor ([String:Any]?) -> Void = { _ in }) {
-        queue.async {
+        let worker = action == "squad-nest" ? nestQueue : queue
+        worker.async {
             var fields: [String:Any] = ["action": action]
             if let session { fields["session"] = session }
             if let pauseEpoch { fields["epoch"] = pauseEpoch }
@@ -343,8 +354,29 @@ private func desktopCallback(_ bytes: UnsafePointer<UInt8>?, _ count: Int, _ out
         NativeCompanionPanel.shared.enabled = companionSettings.toggle()
         update()
     }
-    @objc func openCompanionMenu() {
-        if let menu = statusItem?.menu { NativeCompanionPanel.shared.showMenu(menu) }
+    @objc private func statusClicked(_ button: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true || !sessionOpen {
+            companionMenu?.popUp(positioning: nil, at: CGPoint(x: 0, y: button.bounds.minY), in: button)
+        } else {
+            openSquadNest()
+        }
+    }
+    @objc private func openSquadNest() {
+        guard engineConnected, sessionOpen, !nestBusy, let selected = currentSession else { return }
+        nestBusy = true
+        control("squad-nest", session: selected) { result in
+            self.nestBusy = false
+            guard self.engineConnected, self.sessionOpen, self.currentSession == selected else { return }
+            guard result?["status"] as? Int == 200,
+                  let body = result?["body"] as? [String:Any], body["session"] as? String == selected,
+                  let raw = body["destination"] as? String, let destination = URL(string: raw),
+                  NSWorkspace.shared.open(destination) else {
+                self.message = "Squad forum unavailable. Check squad-nest.json and forum enrollment."
+                self.update()
+                return
+            }
+        }
     }
     @objc func chooseSession() {
         guard engineConnected && !selectingSession else { return }

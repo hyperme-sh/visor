@@ -45,6 +45,7 @@ mod native_pack;
 #[cfg(all(any(target_os = "macos", windows), feature = "desktop"))]
 #[path = "../shared/session_destinations.rs"]
 mod session_destinations;
+mod squad_nest;
 #[cfg(any(target_os = "macos", windows, test))]
 mod native_prompt;
 mod mcp;

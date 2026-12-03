@@ -876,6 +876,7 @@ fn routes(state: Arc<AppState>, from_companion: bool) -> Router {
         .route("/companion/manager", post(companion_manager_request))
         .route("/companion/activity", post(companion_activity))
         .route("/companion/managed", get(managed_status))
+        .route("/companion/squad", post(companion_squad))
         .route("/companion/managed/cancel", post(managed_cancel))
         .route("/companion/managed/profile", post(managed_profile))
         .route("/companion/automation", post(companion_automation))
@@ -953,6 +954,45 @@ async fn workspace_task(
             .await.map_err(|_| unavailable())?;
     if !reply.matches(&body) { return Err(unavailable()); }
     Ok(Json(reply))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SquadNestRequest {
+    session: Uuid,
+}
+
+async fn companion_squad(
+    State(state): State<Arc<AppState>>,
+    Extension(link): Extension<CompanionLink>,
+    Json(body): Json<SquadNestRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use crate::squad_nest::Refusal;
+    if !link.0 || state.managed_guest.is_some() {
+        return Err(ApiError::forbidden("Private host companion required"));
+    }
+    tokio::task::spawn_blocking(move || {
+        let current = || {
+            if state.companion_session().map(|selected| selected.id) != Some(body.session) {
+                return Err(Refusal::Changed);
+            }
+            state.companions.get()
+                .map(|runtime| runtime.squad_companions().map_err(|_| Refusal::Unavailable))
+                .transpose()
+        };
+        let destination = crate::squad_nest::resolve(&crate::mcp::config_dir(), body.session, current)
+            .map_err(|error| match error {
+                Refusal::Unconfigured => ApiError {
+                    status: StatusCode::NOT_FOUND,
+                    message: "Squad nest is unconfigured".into(),
+                },
+                Refusal::Changed => ApiError::conflict("Squad companion set or session changed"),
+                Refusal::Unavailable => ApiError::unavailable("Could not resolve the Squad forum"),
+            })?;
+        Ok(Json(serde_json::json!({ "session": body.session, "destination": destination })))
+    })
+    .await
+    .map_err(|_| ApiError::internal("Squad resolver failed"))?
 }
 
 async fn companion_activity(State(state): State<Arc<AppState>>, Extension(link): Extension<CompanionLink>) -> Result<StatusCode, ApiError> {
@@ -8041,6 +8081,17 @@ while True:
         assert!(state.control_automation(Control::Pause, true, None).is_ok());
         assert!(state.control_automation(Control::Resume, true, None).is_ok());
         drop(original);
+    }
+
+    #[tokio::test]
+    async fn squad_nest_lookup_refuses_non_native_callers() {
+        let (state, _, session) = task_fixture();
+        for app in [router(state.clone()), tcp_router(state.clone(), "fixture-token".into())] {
+            let (status, _) = trust_test_request(
+                app, "POST", "/companion/squad", serde_json::json!({"session": session}),
+            ).await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
     }
 
     #[tokio::test]

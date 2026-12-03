@@ -95,7 +95,8 @@ internal static class Engine
 
     internal static async Task<JsonElement?> Control(string action, string? session = null, ulong? epoch = null, object? selection = null, object? decision = null, string? server = null)
     {
-        await Calls.WaitAsync();
+        SemaphoreSlim? gate = action == "squad-nest" ? null : Calls;
+        if (gate != null) await gate.WaitAsync();
         try
         {
             return await Task.Run(() =>
@@ -114,6 +115,6 @@ internal static class Engine
             });
         }
         catch { return null; }
-        finally { Calls.Release(); }
+        finally { gate?.Release(); }
     }
 }

@@ -135,6 +135,10 @@ pub unsafe extern "C" fn hypermesh_native_control(
             })
         } else {
             let (method, path, body) = match action {
+                "squad-nest" => {
+                    let Some(session) = value["session"].as_str().and_then(crate::session_destinations::canonical_session) else { return 1; };
+                    ("POST", "/companion/squad".into(), serde_json::json!({"session":session}).to_string())
+                },
                 "poll" | "destinations" => ("GET", "/companion".into(), String::new()),
                 "start" | "resume" => {
                     let Some(session) = value["session"].as_str().and_then(crate::session_destinations::canonical_session) else { return 1; };
@@ -151,7 +155,7 @@ pub unsafe extern "C" fn hypermesh_native_control(
             };
             let request = Request::builder().method(method).uri(path).header("content-type", "application/json").body(Body::from(body)).unwrap();
             engine.runtime.block_on(async {
-                tokio::time::timeout(Duration::from_secs(if matches!(action, "mcp-refresh" | "mcp-reconnect") { 40 } else { 3 }), async {
+                tokio::time::timeout(Duration::from_secs(if matches!(action, "mcp-refresh" | "mcp-reconnect") { 40 } else if action == "squad-nest" { 20 } else { 3 }), async {
                     let response = api::companion_router(Arc::clone(&engine.state)).oneshot(request).await.ok()?;
                     let status = response.status().as_u16();
                     let bytes = to_bytes(response.into_body(), 256 * 1024).await.ok()?;

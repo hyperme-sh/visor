@@ -373,17 +373,18 @@ mod tests {
             assert_eq!(url.query(), None);
             let selected_forum = format!("/api/squad/{}/project", body["forum"].as_str().unwrap());
             assert_eq!(url.path(), selected_forum);
-            let (status, data) = if body["forum"] != forum {
+            let token = authorization.strip_prefix("Bearer ").expect("bearer authorization");
+            let (status, data) = if body["forum"].as_str() != Some(forum.as_str()) {
                 (404, json!({}))
-            } else if authorization == "Bearer successor.fixture" {
+            } else if token == "successor.fixture" {
                 assert!(reassigned.get());
                 assert_eq!(body, json!({
                     "action":"resume", "forum":forum, "planeTaskId":NEXT_DELIVERY, "since":0,
                 }));
                 (200, successor.clone())
-            } else if authorization == "Bearer stale.fixture" {
+            } else if token == "stale.fixture" {
                 (404, json!({}))
-            } else if authorization != "Bearer current.fixture" {
+            } else if token != "current.fixture" {
                 (403, json!({}))
             } else if reassigned.get() {
                 assert_eq!(body["planeTaskId"], DELIVERY);

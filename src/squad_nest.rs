@@ -1,5 +1,6 @@
 //! Resolve an owner-registered companion set using a fresh forum-scoped agent bearer.
 use crate::companion_manager::Scope;
+use crate::session_destinations::{configured, Destination};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -130,6 +131,12 @@ fn read_binding(directory: &Path) -> Result<Binding, Refusal> {
     Ok(binding)
 }
 
+fn configured_task(directory: &Path, session: Uuid) -> Option<String> {
+    let forum = configured(directory, &session.to_string(), Destination::Forum).ok()?;
+    // The shared validator allows a query only on a canonical Squad task link.
+    forum.argument.contains('?').then_some(forum.argument)
+}
+
 impl Binding {
     fn members(&self, session: Uuid, live: Option<&[Scope]>) -> Result<Vec<Member<'_>>, Refusal> {
         if self.native.session != session {
@@ -172,7 +179,7 @@ impl Binding {
             .collect())
     }
 
-    fn destination(&self, reply: Reply) -> Result<String, Refusal> {
+    fn destination(&self, reply: Reply, task: Option<String>) -> Result<String, Refusal> {
         let expected = format!("{}/feed/squad?forum={}", self.origin, self.forum);
         if reply.version != 1
             || reply.forum_id != self.forum
@@ -181,6 +188,15 @@ impl Binding {
             || reply.destination != expected
         {
             return Err(Refusal::Unavailable);
+        }
+        if let Some(task) = task {
+            if !task
+                .strip_prefix(&expected)
+                .is_some_and(|query| query.starts_with("&task="))
+            {
+                return Err(Refusal::Changed);
+            }
+            return Ok(task);
         }
         Ok(reply.destination)
     }
@@ -249,6 +265,7 @@ pub(crate) fn resolve(
     let _guard = LOOKUP.try_lock().map_err(|_| Refusal::Unavailable)?;
     let binding = read_binding(directory)?;
     binding.members(session, current()?.as_deref())?;
+    let task = configured_task(directory, session);
 
     let output = bearer(&binding.bearer_provider)?;
     let token = std::str::from_utf8(&output).map_err(|_| Refusal::Unavailable)?;
@@ -301,10 +318,12 @@ pub(crate) fn resolve(
     if read_binding(directory)? != binding {
         return Err(Refusal::Changed);
     }
-    if binding.members(session, current()?.as_deref())? != members {
+    if binding.members(session, current()?.as_deref())? != members
+        || configured_task(directory, session) != task
+    {
         return Err(Refusal::Changed);
     }
-    binding.destination(reply)
+    binding.destination(reply, task)
 }
 
 #[cfg(test)]
@@ -379,16 +398,64 @@ mod tests {
             destination: url,
         };
         assert!(binding
-            .destination(reply(destination.clone(), binding.set_generation))
+            .destination(reply(destination.clone(), binding.set_generation), None)
             .is_ok());
         assert!(binding
-            .destination(reply(destination.clone(), Uuid::new_v4()))
+            .destination(reply(destination.clone(), Uuid::new_v4()), None)
             .is_err());
         assert!(binding
-            .destination(reply(
-                destination + "&bearer=secret",
-                binding.set_generation
-            ))
+            .destination(
+                reply(destination + "&bearer=secret", binding.set_generation),
+                None,
+            )
             .is_err());
+    }
+
+    #[test]
+    fn opens_the_selected_task_revision_only_in_the_resolved_squad() {
+        let binding = fixture();
+        let directory = std::env::temp_dir().join(format!("visor-squad-task-{}", Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let session = binding.native.session;
+        let task = Uuid::new_v4();
+        let revision = Uuid::new_v4();
+        let destination = format!("{}/feed/squad?forum={}", binding.origin, binding.forum);
+        let configure = |url: &str| {
+            std::fs::write(
+                directory.join("companion.toml"),
+                format!("[sessions.\"{session}\"]\nforum_url = \"{url}\"\n"),
+            )
+            .unwrap();
+        };
+        let reply = || Reply {
+            version: 1,
+            forum_id: binding.forum.clone(),
+            set_id: binding.set_id,
+            set_generation: binding.set_generation,
+            destination: destination.clone(),
+        };
+
+        let exact = format!("{destination}&task={task}&briefRevision={revision}");
+        configure(&exact);
+        assert_eq!(
+            binding.destination(reply(), configured_task(&directory, session)),
+            Ok(exact.clone()),
+        );
+        assert_eq!(configured_task(&directory, Uuid::new_v4()), None);
+
+        for link in [
+            exact.replace(&binding.origin, "https://other.example"),
+            exact.replace(&binding.forum, &format!("{}_other", binding.forum)),
+        ] {
+            configure(&link);
+            assert_eq!(
+                binding.destination(reply(), configured_task(&directory, session)),
+                Err(Refusal::Changed),
+            );
+        }
+
+        configure(&format!("{exact}&bearer=secret"));
+        assert_eq!(configured_task(&directory, session), None);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

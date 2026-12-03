@@ -143,6 +143,9 @@ mod tests {
         assert!(open(&actual.join("existing"), Open::Read { private: true }).is_err());
         assert!(open(&actual.join("new"), Open::Lock).is_err());
         assert!(!actual.join("new").exists());
+
+        fs::set_permissions(&actual, fs::Permissions::from_mode(0o1777)).unwrap();
+        assert!(open(&actual.join("existing"), Open::Read { private: true }).is_ok());
     }
 
     #[cfg(unix)]

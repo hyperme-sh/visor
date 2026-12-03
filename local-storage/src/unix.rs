@@ -49,7 +49,10 @@ pub fn open(path: &Path, mode: Open) -> io::Result<File> {
     if private {
         let meta = directory.metadata()?;
         let uid = unsafe { libc::geteuid() };
-        if (meta.uid() != uid && meta.uid() != 0) || meta.mode() & 0o022 != 0 {
+        // Sticky directories such as /tmp protect an owner's entry from other writers.
+        let replaceable_by_other_users =
+            meta.mode() & 0o022 != 0 && meta.mode() & libc::S_ISVTX as u32 == 0;
+        if (meta.uid() != uid && meta.uid() != 0) || replaceable_by_other_users {
             return Err(refused());
         }
     }

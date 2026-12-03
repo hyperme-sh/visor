@@ -2,8 +2,39 @@
 from pathlib import Path
 import sys
 
-source = Path(sys.argv[1])
-backend = source / "src/backends/sentry_backend_crashpad.cpp"
+if len(sys.argv) != 1:
+    raise SystemExit("prepare-sdk.py must run inside the private SDK checkout")
+
+source = Path.cwd().resolve()
+templates = Path(__file__).resolve().parent
+
+def sdk_file(relative, *, new=False):
+    path = source / relative
+    if path.resolve() != path:
+        raise SystemExit(f"unexpected link in SDK file: {relative}")
+    if new:
+        if path.exists() or not path.parent.is_dir():
+            raise SystemExit(f"unexpected SDK output path: {relative}")
+    elif not path.is_file():
+        raise SystemExit(f"missing SDK source file: {relative}")
+    return path
+
+# Verify the fixed inventory before changing any file in the pinned checkout.
+backend = sdk_file("src/backends/sentry_backend_crashpad.cpp")
+main = sdk_file("external/crashpad/handler/main.cc")
+handler_cmake = sdk_file("external/crashpad/handler/CMakeLists.txt")
+writer_h = sdk_file("external/crashpad/util/file/file_writer.h")
+writer_cc = sdk_file("external/crashpad/util/file/file_writer.cc")
+database = sdk_file("external/crashpad/client/crash_report_database.cc")
+client_cmake = sdk_file("external/crashpad/client/CMakeLists.txt")
+arguments = sdk_file("external/crashpad/handler/visor_handler_arguments.h", new=True)
+permission = sdk_file("external/crashpad/util/file/visor_capture_permission.h", new=True)
+quota = sdk_file("external/crashpad/client/visor_quota_contract.cc", new=True)
+
+def copy_template(template, target):
+    with target.open("x", encoding="utf-8") as output:
+        output.write((templates / template).read_text(encoding="utf-8"))
+
 text = backend.read_text()
 old = "/* restartable */ true,"
 if text.count(old) != 1:
@@ -21,7 +52,6 @@ text += '\nextern "C" SENTRY_API int sentry_visor_capture_policy_version(void) {
 text += '\nextern "C" SENTRY_API int sentry_host_capture_policy_version(void) { return 1; }\n'
 backend.write_text(text)
 
-main = source / "external/crashpad/handler/main.cc"
 text = main.read_text()
 old = "return crashpad::HandlerMain(argc, argv, nullptr);"
 if text.count(old) != 2:
@@ -50,10 +80,9 @@ anchor = "#if BUILDFLAG(IS_POSIX)"
 if text.count(anchor) != 1:
     raise SystemExit("unexpected native handler platform branches")
 main.write_text(text.replace(anchor, hook + "\n" + anchor))
-(main.parent / "visor_handler_arguments.h").write_text((Path(__file__).parent / "handler-arguments.h").read_text())
+copy_template("handler-arguments.h", arguments)
 
-cmake = source / "external/crashpad/handler/CMakeLists.txt"
-cmake.write_text(cmake.read_text() + '''
+handler_cmake.write_text(handler_cmake.read_text() + '''
 if(NOT DEFINED VISOR_CAPTURE_GUARD)
   message(FATAL_ERROR "Visor capture guard library is required")
 endif()
@@ -75,14 +104,11 @@ def checked(path, before, after):
         raise SystemExit(f"unexpected capture quota patch anchor: {path.name}")
     path.write_text(text.replace(before, after))
 
-crashpad = source / "external/crashpad"
-(crashpad / "util/file/visor_capture_permission.h").write_text((Path(__file__).parent / "capture-permission.h").read_text())
-writer_h = crashpad / "util/file/file_writer.h"
+copy_template("capture-permission.h", permission)
 checked(writer_h, "  ScopedFileHandle file_;", """  bool visor_bounded_ = false;
   ScopedFileHandle file_;""")
 checked(writer_h, "  void Close();", """  void Close();
   void VisorBoundRawDump() { visor_bounded_ = true; }""")
-writer_cc = crashpad / "util/file/file_writer.cc"
 checked(writer_cc, "#include <limits.h>", '#include <limits.h>\n#include <cstdio>\n#include "util/file/visor_capture_permission.h"')
 checked(writer_cc, "  return weak_file_handle_file_writer_.Write(data, size);", """  if (visor_bounded_) {
     if (!visor::MayWriteRaw()) return false;
@@ -104,7 +130,6 @@ checked(writer_cc, "  return weak_file_handle_file_writer_.WriteIoVec(iovecs);",
       return false;
   }
   return weak_file_handle_file_writer_.WriteIoVec(iovecs);""")
-database = crashpad / "client/crash_report_database.cc"
 checked(database, "#include <sys/stat.h>", '#include <sys/stat.h>\n#include <atomic>\n#include "util/file/visor_capture_permission.h"')
 checked(database, "  database_ = database;", """  // Conservative reservations never reset within this handler process.
   // Owner-wide admission and expiry are separate from this writer bound.
@@ -116,9 +141,9 @@ checked(database, "  database_ = database;", """  // Conservative reservations n
   } while (!reservations.compare_exchange_weak(count, count + 1));
   writer_->VisorBoundRawDump();
   database_ = database;""")
-start = database.read_text().index("FileWriter* CrashReportDatabase::NewReport::AddAttachment(")
-end = database.read_text().index("\nvoid CrashReportDatabase::UploadReport::InitializeAttachments()", start)
 text = database.read_text()
+start = text.index("FileWriter* CrashReportDatabase::NewReport::AddAttachment(")
+end = text.index("\nvoid CrashReportDatabase::UploadReport::InitializeAttachments()", start)
 database.write_text(text[:start] + """FileWriter* CrashReportDatabase::NewReport::AddAttachment(
     const std::string& name) {
   // Raw capture has no attachments or auxiliary unbounded output.
@@ -126,10 +151,8 @@ database.write_text(text[:start] + """FileWriter* CrashReportDatabase::NewReport
 }
 """ + text[end:])
 
-quota = crashpad / "client/visor_quota_contract.cc"
-quota.write_text((Path(__file__).parent / "contract/quota.cpp").read_text())
-cmake = crashpad / "client/CMakeLists.txt"
-cmake.write_text(cmake.read_text() + '''
+copy_template("contract/quota.cpp", quota)
+client_cmake.write_text(client_cmake.read_text() + '''
 add_executable(visor-crash-quota-contract visor_quota_contract.cc)
 target_link_libraries(visor-crash-quota-contract PRIVATE crashpad_client crashpad_interface)
 ''')

@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 use uuid::Uuid;
 
@@ -59,15 +59,20 @@ enum State {
 
 impl Request {
     pub(crate) fn valid(&self) -> bool {
+        // Conductor compares the path to its placement grant before accessing the workspace.
+        let workspace = Path::new(&self.workspace);
         !self.device_id.is_nil()
             && self.worker_generation > 0
             && !self.task_id.is_nil()
             && !self.lease_id.is_nil()
             && self.workspace.len() <= 4096
             && !self.workspace.chars().any(char::is_control)
-            && Path::new(&self.workspace).canonicalize().ok().as_deref()
-                == Some(Path::new(&self.workspace))
-            && Path::new(&self.workspace).is_dir()
+            && workspace.is_absolute()
+            && workspace.parent().is_some()
+            && !workspace
+                .components()
+                .any(|part| part == std::path::Component::ParentDir)
+            && workspace.components().collect::<PathBuf>().as_os_str() == workspace.as_os_str()
             && self.cursor <= 4096
             && (self.operation == Operation::Read || self.cursor == 0)
     }
@@ -184,6 +189,37 @@ pub fn cli(args: &[String], input: impl Read, mut output: impl Write) -> Result<
             State::Completed => return Ok(true),
             State::Failed | State::Revoked => return Ok(false),
             State::Ready => return Err("Invoke the declared workspace tool before watching".into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_workspace_scope_without_probing_the_filesystem() {
+        let id = Uuid::from_u128(1);
+        let mut request = Request {
+            device_id: id,
+            worker_generation: 1,
+            task_id: id,
+            lease_id: id,
+            workspace: format!("/visor-workspace-{}", Uuid::new_v4()),
+            operation: Operation::Inspect,
+            cursor: 0,
+        };
+        assert!(request.valid());
+        for invalid in [
+            "/",
+            "relative",
+            "/workspace/../other",
+            "/workspace/./child",
+            "/workspace//child",
+            "/workspace/",
+        ] {
+            request.workspace = invalid.into();
+            assert!(!request.valid(), "{invalid}");
         }
     }
 }

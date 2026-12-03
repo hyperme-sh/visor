@@ -149,38 +149,82 @@ fn check_security(handle: HANDLE, kind: SE_OBJECT_TYPE, private: bool) -> io::Re
             return Err(refused());
         }
         if private {
-            // A NULL DACL grants everyone access. Unknown ACE forms fail closed.
-            if acl.is_null() || IsValidAcl(acl) == 0 {
-                return Err(refused());
-            }
-            for index in 0..(*acl).AceCount as u32 {
-                let mut ace = null_mut();
-                if GetAce(acl, index, &mut ace) == 0 {
-                    return Err(refused());
-                }
-                let header = &*ace.cast::<ACE_HEADER>();
-                if header.AceType != ACCESS_ALLOWED_ACE_TYPE as u8
-                    || (header.AceSize as usize) < std::mem::size_of::<ACCESS_ALLOWED_ACE>()
-                {
-                    return Err(refused());
-                }
-                let allowed = &*ace.cast::<ACCESS_ALLOWED_ACE>();
-                let sid = std::ptr::addr_of!(allowed.SidStart) as PSID;
-                if IsValidSid(sid) == 0
-                    || GetLengthSid(sid) as usize
-                        > header.AceSize as usize
-                            - std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart)
-                {
-                    return Err(refused());
-                }
-                let trustee = sid_text(sid)?;
-                if trustee != user && trustee != "S-1-5-18" && trustee != "S-1-5-32-544" {
-                    return Err(refused());
-                }
-            }
+            check_private_acl(descriptor, acl, &user)?;
         }
         Ok(())
     }
+}
+// GetSecurityInfo returns the ACL inside the allocation owned by the descriptor.
+unsafe fn check_private_acl(
+    descriptor: PSECURITY_DESCRIPTOR,
+    acl: *mut ACL,
+    user: &str,
+) -> io::Result<()> {
+    if descriptor.is_null() || acl.is_null() || !acl.cast::<u32>().is_aligned() {
+        return Err(refused());
+    }
+    let offset = (acl as usize)
+        .checked_sub(descriptor as usize)
+        .ok_or_else(refused)?;
+    let available = (GetSecurityDescriptorLength(descriptor) as usize)
+        .checked_sub(offset)
+        .ok_or_else(refused)?;
+    if available < std::mem::size_of::<ACL>() {
+        return Err(refused());
+    }
+    let acl_size = std::ptr::addr_of!((*acl).AclSize).read() as usize;
+    if !(std::mem::size_of::<ACL>()..=available).contains(&acl_size) || IsValidAcl(acl) == 0 {
+        return Err(refused());
+    }
+    let mut info = ACL_SIZE_INFORMATION::default();
+    if GetAclInformation(
+        acl,
+        (&mut info as *mut ACL_SIZE_INFORMATION).cast(),
+        std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+        AclSizeInformation,
+    ) == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let mut offset = std::mem::size_of::<ACL>();
+    let used = info.AclBytesInUse as usize;
+    if !(offset..=acl_size).contains(&used) {
+        return Err(refused());
+    }
+
+    // Validate each range before reading the header, then again before passing the SID to Win32.
+    let acl_bytes = acl.cast::<u8>();
+    for _ in 0..info.AceCount {
+        let remaining = used - offset;
+        if remaining < std::mem::size_of::<ACE_HEADER>() {
+            return Err(refused());
+        }
+        let ace = acl_bytes.add(offset);
+        let header = ace.cast::<ACE_HEADER>().read_unaligned();
+        let ace_size = header.AceSize as usize;
+        let sid_start = std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart);
+        if header.AceType != ACCESS_ALLOWED_ACE_TYPE as u8
+            || ace_size > remaining
+            || ace_size % std::mem::align_of::<u32>() != 0
+            || ace_size < sid_start + std::mem::offset_of!(SID, SubAuthority)
+        {
+            return Err(refused());
+        }
+        let sid = ace.add(sid_start);
+        let subauthorities = sid.add(std::mem::offset_of!(SID, SubAuthorityCount)).read();
+        if GetSidLengthRequired(subauthorities) as usize > ace_size - sid_start {
+            return Err(refused());
+        }
+        let trustee = sid_text(sid.cast())?;
+        if trustee != user && trustee != "S-1-5-18" && trustee != "S-1-5-32-544" {
+            return Err(refused());
+        }
+        offset += ace_size;
+    }
+    if offset != used {
+        return Err(refused());
+    }
+    Ok(())
 }
 pub fn open(path: &Path, mode: Open) -> io::Result<File> {
     let path = wide(path)?;

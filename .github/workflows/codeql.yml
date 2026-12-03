@@ -1,0 +1,128 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '43 3 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            mode: none
+            runner: ubuntu-24.04
+          - language: c-cpp
+            mode: none
+            runner: ubuntu-24.04
+          - language: csharp
+            mode: none
+            runner: ubuntu-24.04
+          - language: go
+            mode: autobuild
+            runner: ubuntu-24.04
+          - language: java-kotlin
+            mode: manual
+            runner: ubuntu-24.04
+          - language: javascript-typescript
+            mode: none
+            runner: ubuntu-24.04
+          - language: python
+            mode: none
+            runner: ubuntu-24.04
+          - language: rust
+            mode: none
+            runner: ubuntu-24.04
+          - language: swift
+            mode: autobuild
+            runner: macos-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.mode }}
+      - name: Autobuild
+        if: matrix.mode == 'autobuild'
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: matrix.language == 'java-kotlin'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android platforms and the Rust target
+        if: matrix.language == 'java-kotlin'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0"
+          rustup target add aarch64-linux-android
+      - name: Generate the Kotlin bindings and build the Android native library
+        if: matrix.language == 'java-kotlin'
+        run: |
+          cargo build --locked --manifest-path mobile/core/Cargo.toml --features bindgen
+          mobile/core/target/debug/mobile-bindgen generate --no-format \
+            --library mobile/core/target/debug/libhypermesh_visor_mobile.so \
+            --language kotlin --out-dir "$RUNNER_TEMP/mobile-bindings"
+          ndk_tools="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$ndk_tools/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$ndk_tools/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384'
+          cargo build --locked --release --manifest-path mobile/core/Cargo.toml --lib --target aarch64-linux-android
+      - name: Compile the Kotlin store contracts and Android libraries
+        if: matrix.language == 'java-kotlin'
+        run: |
+          mvn -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy \
+            -Dartifact=net.java.dev.jna:jna:5.17.0 -DoutputDirectory="$RUNNER_TEMP/mobile-kotlin"
+          kotlinc "$RUNNER_TEMP/mobile-bindings/uniffi/hypermesh_visor_mobile/hypermesh_visor_mobile.kt" \
+            mobile/tests/Main.kt mobile/tests/AndroidStoreContract.kt mobile/android/EncryptedSessionStore.kt \
+            -classpath "$RUNNER_TEMP/mobile-kotlin/jna-5.17.0.jar" -d "$RUNNER_TEMP/mobile-kotlin/contract.jar"
+
+          gradle="$PWD/mobile/app/android/gradlew"
+          trace_flags=(--no-daemon --no-build-cache --rerun-tasks -Pkotlin.incremental=false -Pkotlin.compiler.execution.strategy=in-process)
+          export VISOR_MOBILE_BINDINGS="$RUNNER_TEMP/mobile-bindings"
+          export VISOR_MOBILE_ANDROID_LIB="$PWD/mobile/core/target/aarch64-linux-android/release/libhypermesh_visor_mobile.so"
+          export VISOR_MOBILE_AAR="$PWD/mobile/android/library/build/outputs/aar/hypermesh-visor-mobile-release.aar"
+          export VISOR_TUNNEL_AAR="$PWD/mobile/android/tunnel/build/outputs/aar/hypermesh-visor-tunnel-release.aar"
+          "$gradle" -p mobile/android/library "${trace_flags[@]}" assembleRelease
+          "$gradle" -p mobile/android/tunnel "${trace_flags[@]}" assembleRelease compileReleaseUnitTestKotlin
+          "$gradle" -p mobile/android/consumer "${trace_flags[@]}" compileReleaseKotlin
+          printf 'VISOR_MOBILE_AAR=%s\nVISOR_TUNNEL_AAR=%s\n' "$VISOR_MOBILE_AAR" "$VISOR_TUNNEL_AAR" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.language == 'java-kotlin'
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: matrix.language == 'java-kotlin'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile the Capacitor Android app
+        if: matrix.language == 'java-kotlin'
+        working-directory: mobile/app
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npx --no-install cap sync android
+          cd android
+          ./gradlew --no-daemon --no-build-cache --rerun-tasks :app:compileReleaseJavaWithJavac
+      - name: Analyze and upload results
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

@@ -54,6 +54,21 @@ updates:
           - minor
           - patch
 
+  - package-ecosystem: "gradle"
+    directories:
+      - "/mobile/android/consumer"
+      - "/mobile/android/library"
+      - "/mobile/android/tunnel"
+      - "/mobile/app/android"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      gradle-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
   - package-ecosystem: "npm"
     directory: "/mobile/app"
     schedule:
@@ -61,6 +76,19 @@ updates:
     open-pull-requests-limit: 3
     groups:
       npm-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: "nuget"
+    directories:
+      - "/native/windows/app"
+      - "/native/windows/contracts"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      nuget-minor-and-patch:
         update-types:
           - minor
           - patch

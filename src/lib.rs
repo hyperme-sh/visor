@@ -42,7 +42,8 @@ mod local_runtime;
 mod native_engine;
 #[cfg(any(all(any(target_os = "macos", windows), feature = "desktop"), test))]
 mod native_pack;
-#[cfg(all(any(target_os = "macos", windows), feature = "desktop"))]
+// Each native frontend uses a different subset of the shared destination helpers.
+#[allow(dead_code)]
 #[path = "../shared/session_destinations.rs"]
 mod session_destinations;
 mod squad_nest;

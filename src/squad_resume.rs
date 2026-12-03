@@ -346,15 +346,25 @@ mod tests {
     fn enrolled_task_contract_preserves_task_after_restart_and_refuses_ineligible_resumes() {
         const NODE: &str = "b213d69b-ba64-4e6a-8c9b-e0bd5db4234a";
         const REVISION: &str = "a43d9524-9404-493a-8501-92bc81bb1a56";
+        const NEXT_DELIVERY: &str = "be350433-d10e-41ad-9310-26d5436e062d";
         let origin = "https://squad.example.test";
-        let base = args(origin);
+        let forum = format!("forum_p_{}_{}", "a".repeat(128), "b".repeat(32));
+        let mut base = args(origin);
+        base[1] = forum.clone();
         let agent = base[3].clone();
         let saved = json!({
             "changed":true, "cursor":9, "taskId":TASK, "planeTaskId":DELIVERY,
-            "delegate":agent, "branch":[{"id":NODE}],
+            "delegate":agent, "branch":[{"id":NODE,"parentId":null,"title":"Partner pilot"}],
             "sources":["https://sources.example.test/brief"],
-            "handoff":{"note":"Review the existing brief"}
+            "stage":"execution",
+            "handoff":{"taskId":TASK,"to":agent,"operation":"handoff","note":"Review the existing brief"}
         });
+        let next_agent = format!("{}.{}", "c".repeat(43), "d".repeat(43));
+        let mut successor = saved.clone();
+        successor["cursor"] = json!(10);
+        successor["planeTaskId"] = json!(NEXT_DELIVERY);
+        successor["delegate"] = json!(next_agent);
+        successor["handoff"]["to"] = json!(next_agent);
         let reassigned = std::cell::Cell::new(false);
         let mut calls = 0;
         let mut fixture = |url: &Url, authorization: &str, body: Value| {
@@ -363,32 +373,42 @@ mod tests {
             assert_eq!(url.query(), None);
             let selected_forum = format!("/api/squad/{}/project", body["forum"].as_str().unwrap());
             assert_eq!(url.path(), selected_forum);
-            let (status, data) = match (body["forum"].as_str(), authorization, reassigned.get()) {
-                (Some("forum_partner_fixture"), "Bearer current.fixture", false) => {
-                    match body["action"].as_str() {
-                        Some("resume") if body["since"] == 0 => {
-                            assert_eq!(body["planeTaskId"], DELIVERY);
-                            (200, saved.clone())
-                        }
-                        Some("resume") => {
-                            assert_eq!(body["since"], 9);
-                            (200, json!({"changed":false, "cursor":9, "taskId":TASK}))
-                        }
-                        Some("brief-read") | Some("workbook-read") => {
-                            assert_eq!(body["taskId"], TASK);
-                            assert_eq!(body["revisionId"], REVISION);
-                            (200, json!({
-                                "brief":{"id":NODE,"taskId":TASK,"selected":{"id":REVISION,"markdown":"Prior draft"}},
-                                "workbook":{"id":NODE,"taskId":TASK,"selected":{"id":REVISION,"inputs":{}},
-                                    "sheet":"Pricing","totalCell":"B5","totalCents":100},
-                            }))
-                        }
-                        _ => panic!("unexpected project action"),
+            let (status, data) = if body["forum"] != forum {
+                (404, json!({}))
+            } else if authorization == "Bearer successor.fixture" {
+                assert!(reassigned.get());
+                assert_eq!(body, json!({
+                    "action":"resume", "forum":forum, "planeTaskId":NEXT_DELIVERY, "since":0,
+                }));
+                (200, successor.clone())
+            } else if authorization == "Bearer stale.fixture" {
+                (404, json!({}))
+            } else if authorization != "Bearer current.fixture" {
+                (403, json!({}))
+            } else if reassigned.get() {
+                assert_eq!(body["planeTaskId"], DELIVERY);
+                (404, json!({}))
+            } else {
+                match body["action"].as_str() {
+                    Some("resume") if body["since"] == 0 => {
+                        assert_eq!(body["planeTaskId"], DELIVERY);
+                        (200, saved.clone())
                     }
+                    Some("resume") => {
+                        assert_eq!(body["since"], 9);
+                        (200, json!({"changed":false, "cursor":9, "taskId":TASK}))
+                    }
+                    Some("brief-read") | Some("workbook-read") => {
+                        assert_eq!(body["taskId"], TASK);
+                        assert_eq!(body["revisionId"], REVISION);
+                        (200, json!({
+                            "brief":{"id":NODE,"taskId":TASK,"selected":{"id":REVISION,"markdown":"Prior draft"}},
+                            "workbook":{"id":NODE,"taskId":TASK,"selected":{"id":REVISION,"inputs":{}},
+                                "sheet":"Pricing","totalCell":"B5","totalCents":100},
+                        }))
+                    }
+                    _ => panic!("unexpected project action"),
                 }
-                (Some("forum_other"), _, _) => (404, json!({})),
-                (_, "Bearer current.fixture", true) => (404, json!({})),
-                _ => (403, json!({})),
             };
             Ok((status, Box::new(std::io::Cursor::new(data.to_string())) as Box<dyn Read + Send + Sync>))
         };
@@ -415,7 +435,7 @@ mod tests {
         assert_eq!(restarted, json!({"changed":false,"cursor":9,"taskId":TASK}));
 
         let mut wrong_forum = base.clone();
-        wrong_forum[1] = "forum_other".into();
+        wrong_forum[1] = format!("forum_p_{}_{}", "a".repeat(128), "c".repeat(32));
         for (input, bearer) in [
             (wrong_forum, "current.fixture"),
             (base.clone(), "stale.fixture"),
@@ -432,11 +452,30 @@ mod tests {
         reassigned.set(true);
         out.clear();
         assert_eq!(
-            run_with_transport(base.into_iter(), &b"current.fixture\n"[..], &mut out, fixture),
+            run_with_transport(base.clone().into_iter(), &b"current.fixture\n"[..], &mut out, &mut fixture),
             ExitCode::from(1)
         );
         assert!(out.is_empty());
-        assert_eq!(calls, 8);
+
+        let mut handoff = base;
+        handoff[2] = NEXT_DELIVERY.into();
+        handoff[3] = next_agent;
+        handoff.extend([
+            "0".into(),
+            first["context"]["taskId"].as_str().unwrap().into(),
+        ]);
+        assert_eq!(
+            run_with_transport(handoff.into_iter(), &b"successor.fixture\n"[..], &mut out, &mut fixture),
+            ExitCode::SUCCESS
+        );
+        let resumed: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(resumed, successor);
+        assert_eq!(resumed["taskId"], first["context"]["taskId"]);
+        assert_eq!(resumed["branch"], first["context"]["branch"]);
+        assert_eq!(resumed["sources"], first["context"]["sources"]);
+        assert_eq!(resumed["stage"], first["context"]["stage"]);
+        assert_eq!(resumed["handoff"]["note"], first["context"]["handoff"]["note"]);
+        assert_eq!(calls, 9);
     }
 
     #[test]

@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Check Python fixture syntax
-        run: python3 -m compileall -q container ci/container
+        run: python3 -m compileall -q container ci/container ci/display
       - name: Native image metadata contracts
         run: python3 -m unittest discover -s ci/container -p 'test_*.py'
       - name: Check shell harness syntax

@@ -374,6 +374,7 @@ where
                      Use --sources BRIEF_REVISION WORKBOOK_REVISION after cursor zero and the Squad task ID.\n\
                      Add --preview-base PREVIEW_REVISION to verify the current preview revision.\n\
                      On Unix, hypermesh-visor squad-publish PLANE_TASK_ID reads an unsigned artifact from stdin.\n\
+                     hypermesh-visor squad-publish --local REPORTER_SOCKET reads a local draft from stdin.\n\
                      The control API listens on control.sock in the runtime directory.\n\
                      --tcp or HYPERMESH_TCP=1 also opens a loopback port. Every request on that\n\
                      port needs the bearer in api.token. --listen sets that port and must be loopback.\n\

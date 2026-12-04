@@ -47,6 +47,8 @@ mod native_pack;
 #[path = "../shared/session_destinations.rs"]
 mod session_destinations;
 mod squad_nest;
+#[doc(hidden)]
+pub mod squad_reporter;
 #[cfg(any(target_os = "macos", windows, test))]
 mod native_prompt;
 mod mcp;

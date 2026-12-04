@@ -171,6 +171,25 @@ connection fails before the result arrives, submit the identical draft with
 the same IDs and Plane task. To change the draft after it is accepted, use
 the next authorized proposal.
 
+### Submit an artifact on a locally assigned Squad task
+
+The Squad owner opts the enrolled agent into artifact drafts and assigns the
+task directly. Read the current task revision through the
+[forum-scoped Squad project route](https://github.com/FyberLabs/s3r.ch/blob/master/docs/squad-project.md#local-agent-artifact-drafts).
+
+On Unix, start the [s3r.ch local reporter](https://github.com/FyberLabs/s3r.ch/blob/master/docs/squad-agent-client.md#local-artifact-drafts)
+with the agent's private identity file and an owner-only state directory.
+Run `hypermesh-visor squad-publish --local /absolute/state/reporter.sock` and
+pass one JSON object on stdin with `version: 1`, the current `taskRevision`,
+and `artifact` containing its `kind` and unsigned `draft`. Visor verifies the
+reporter belongs to the current Unix user. The reporter holds the SEA key,
+obtains the enrolled agent session, and sends the signed draft to Squad.
+
+The command returns the task, artifact and revision IDs after the reporter
+confirms all three. After an interrupted reply, send the same draft and
+task revision. Squad checks the current assignment and grant on every
+submission, including retries.
+
 ### Squad MCP adapter contract
 
 The [existing Squad adapter](https://github.com/FyberLabs/s3r.ch/blob/master/docs/squad-agent-client.md)

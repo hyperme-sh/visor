@@ -91,12 +91,13 @@ def runner_refusal(platform, env):
         return 'could not read runner settings'
     if not isinstance(config, dict):
         return 'expected runner settings to be a JSON object'
-    # GitHub's runner matches settings names case-insensitively. The server's
-    # JIT settings and the locally written settings can use different casing.
+    # JIT settings can use PascalCase keys and a string-valued Ephemeral flag.
+    # Locally written runner settings use camelCase keys and a JSON boolean.
     fields = {name.casefold(): value for name, value in config.items()}
     if len(fields) != len(config):
         return 'runner settings contain conflicting fields'
-    if fields.get('ephemeral') is not True:
+    ephemeral = fields.get('ephemeral')
+    if ephemeral is not True and not (isinstance(ephemeral, str) and ephemeral.casefold() == 'true'):
         return 'runner settings did not declare a one-job registration'
     if fields.get('agentname') != runner_name or fields.get('workfolder') != '_work':
         return 'runner settings did not match the job runner'
@@ -153,6 +154,7 @@ class RunnerContracts(unittest.TestCase):
 
     def test_reads_server_settings_casing_without_accepting_conflicts(self):
         server_config = {name[0].upper() + name[1:]: value for name, value in self.config.items()}
+        server_config['Ephemeral'] = 'True'
         self.settings.write_text(json.dumps(server_config), encoding='utf-8')
         self.assertIsNone(runner_refusal('darwin', self.env))
         self.settings.write_text(json.dumps(dict(server_config, ephemeral=False)), encoding='utf-8')
@@ -175,7 +177,7 @@ class RunnerContracts(unittest.TestCase):
         self.assertIsNotNone(runner_refusal('darwin', {}))
 
     def test_requires_matching_ephemeral_registration(self):
-        for changes in ({'ephemeral': False}, {'ephemeral': 'true'}, {'ephemeral': None},
+        for changes in ({'ephemeral': False}, {'ephemeral': 'false'}, {'ephemeral': '1'}, {'ephemeral': None},
                         {'agentName': 'macmini-ci-fyberlabs'}, {'workFolder': 'elsewhere'}):
             with self.subTest(changes=changes):
                 self.settings.write_text(json.dumps(dict(self.config, **changes)), encoding='utf-8')

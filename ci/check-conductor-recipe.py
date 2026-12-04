@@ -16,6 +16,13 @@ from pathlib import Path
 from squad_conductor_contract import check_partner_handoff
 
 
+RECIPE_PATH = Path(__file__).parent / "fixtures/conductor-context-recipe.json"
+# Server-side model ids; responses never echo request-derived strings.
+KNOWN_MODELS = {model: model for model in
+                (tier["model"] for tier in json.loads(RECIPE_PATH.read_text()).values()
+                 if isinstance(tier, dict) and "model" in tier)}
+
+
 class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -24,11 +31,15 @@ class Provider(BaseHTTPRequestHandler):
             self.server.counts.append(count)
             response = json.dumps({"count": count, "max_model_len": 64}).encode()
         elif self.path == "/v1/chat/completions":
-            self.server.calls.append((request["model"], request["max_tokens"]))
+            model = KNOWN_MODELS.get(request["model"])
+            if model is None:
+                self.send_error(404)
+                return
+            self.server.calls.append((model, request["max_tokens"]))
             prompt = request["messages"][-1]["content"]
             content = getattr(self.server, "scripted", {}).get(prompt, "ok")
             response = json.dumps({
-                "model": request["model"],
+                "model": model,
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
                              "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 28, "completion_tokens": 1},
@@ -47,7 +58,7 @@ class Provider(BaseHTTPRequestHandler):
 
 
 def check(binary, folder, server):
-    recipe_bytes = (Path(__file__).parent / "fixtures/conductor-context-recipe.json").read_bytes()
+    recipe_bytes = RECIPE_PATH.read_bytes()
     recipe = json.loads(recipe_bytes)
     (folder / "recipe.json").write_bytes(recipe_bytes)
     tiers = {

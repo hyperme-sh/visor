@@ -213,5 +213,6 @@ unconfirmed tool call. Keep credentials out of tool arguments and results.
 
 Visor's package CI runs two synthetic partner drafts through the packaged
 Conductor with a scripted model provider and checks their publication
-contract through the packaged CLI. The shared CI registration and enrolled
+contract through the packaged CLI. The scripted provider answers only
+fixture recipe models and never echoes request data. The shared CI registration and enrolled
 worker fixtures are tracked in [Infra #3543](https://github.com/FyberLabs/infra/issues/3543).

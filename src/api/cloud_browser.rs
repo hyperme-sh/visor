@@ -167,9 +167,14 @@ fn unavailable() -> ApiError {
     ApiError::conflict("Browser task scope unavailable or changed")
 }
 
+struct Attachment {
+    scope: WorkerScope,
+    consent: tasks::Consent,
+}
+
 pub(super) struct Browser {
     manifest: Manifest,
-    active: Mutex<Option<WorkerScope>>,
+    active: Mutex<Option<Attachment>>,
     calls: Mutex<HashSet<Uuid>>,
     stopped: AtomicBool,
     serial: tokio::sync::Semaphore,
@@ -224,6 +229,18 @@ impl Browser {
             stopped: AtomicBool::new(false),
             serial: tokio::sync::Semaphore::new(1),
         }))
+    }
+
+    fn consent(
+        &self,
+        scope: &WorkerScope,
+        gate: &automation::Gate,
+    ) -> Result<(tasks::Consent, bool), ()> {
+        match lock(&self.active).as_ref() {
+            Some(attached) if &attached.scope == scope => Ok((attached.consent, true)),
+            Some(_) => Err(()),
+            None => Ok((tasks::Consent::capture(gate, scope.session_id), false)),
+        }
     }
 
     fn reserve(&self, request: Uuid) -> bool {
@@ -459,25 +476,22 @@ pub(super) async fn exchange(
         return Err(unavailable());
     }
     if request.action == Action::Close {
-        if lock(&browser.active).as_ref() != Some(&request.scope) {
+        if !lock(&browser.active)
+            .as_ref()
+            .is_some_and(|attached| attached.scope == request.scope)
+        {
             return Err(unavailable());
         }
         browser.close().await.map_err(|_| unavailable())?;
         return Ok(Json(json!({"version":1,"state":"closed"})));
     }
     let _serial = browser.serial.try_acquire().map_err(|_| unavailable())?;
-    let consent = tasks::Consent::capture(&lock(&state.automation), request.scope.session_id);
+    let (consent, attached) = browser
+        .consent(&request.scope, &lock(&state.automation))
+        .map_err(|_| unavailable())?;
     let bridge = state.host_bridge.as_ref().ok_or_else(unavailable)?;
     let available = || browser.active() && current(&state, consent);
-    if !available()
-        || lock(&browser.active)
-            .as_ref()
-            .is_some_and(|scope| scope != &request.scope)
-    {
-        return Err(unavailable());
-    }
     let inspect = request.action == Action::Inspect;
-    let attached = lock(&browser.active).is_some();
     let mut pending = Pending(attached.then(|| Arc::clone(browser)));
     let (grant, expires) = while_current(
         browser.grant(bridge, &request.scope, (!inspect).then_some(&request)),
@@ -485,11 +499,12 @@ pub(super) async fn exchange(
     )
     .await
     .map_err(|_| unavailable())?;
-    let first = lock(&browser.active)
-        .replace(request.scope.clone())
-        .is_none();
     pending.0 = Some(Arc::clone(browser));
-    if first {
+    if !attached {
+        *lock(&browser.active) = Some(Attachment {
+            scope: request.scope.clone(),
+            consent,
+        });
         browser.monitor(&state, request.scope.clone(), consent, expires);
     }
     if inspect {
@@ -589,6 +604,34 @@ mod tests {
         };
         assert!(browser.reserve(request.request_id));
         assert!(!browser.reserve(request.request_id));
+    }
+
+    #[test]
+    fn a_fast_resume_cannot_reuse_the_previous_browser_attachment() {
+        let request = request();
+        let session = request.scope.session_id;
+        let mut gate = automation::Gate::default();
+        gate.control(Some(session), automation::Control::Start)
+            .unwrap();
+        let consent = tasks::Consent::capture(&gate, session);
+        assert!(consent.matches(&gate));
+        let browser = Browser {
+            manifest: manifest(&request),
+            active: Mutex::new(Some(Attachment {
+                scope: request.scope.clone(),
+                consent,
+            })),
+            calls: Mutex::new(HashSet::new()),
+            stopped: AtomicBool::new(false),
+            serial: tokio::sync::Semaphore::new(1),
+        };
+        gate.pause();
+        gate.control(Some(session), automation::Control::Start)
+            .unwrap();
+        let (old, attached) = browser.consent(&request.scope, &gate).unwrap();
+        assert!(attached);
+        assert!(!old.matches(&gate));
+        assert!(tasks::Consent::capture(&gate, session).matches(&gate));
     }
 
     #[tokio::test]

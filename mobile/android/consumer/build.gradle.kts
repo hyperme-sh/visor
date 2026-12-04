@@ -10,7 +10,7 @@ plugins {
 android {
     namespace = "sh.hyperme.visor.mobile.contract"
     compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    buildToolsVersion = "36.0.0"
     defaultConfig {
         applicationId = "sh.hyperme.visor.mobile.contract"
         minSdk = 28

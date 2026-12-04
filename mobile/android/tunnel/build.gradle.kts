@@ -16,6 +16,11 @@ android {
     }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests.getValue(com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE).enable = true
+    }
+}
 dependencies {
     api("com.wireguard.android:tunnel:1.0.20260102")
     testImplementation("junit:junit:4.13.2")

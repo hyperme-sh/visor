@@ -309,7 +309,10 @@ jobs:
           cache-disabled: true
       - name: Build optional Android WireGuard adapter and run unit contracts
         if: matrix.os == 'ubuntu-latest'
-        run: gradle --no-daemon -p mobile/android/tunnel testReleaseUnitTest assembleRelease
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          gradle --no-daemon -p mobile/android/tunnel test assembleRelease
+          test -n "$(find mobile/android/tunnel/build/test-results -name 'TEST-sh.hyperme.visor.mobile.tunnel.TunnelMonitorTest.xml' -print -quit)"
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest'
         with:

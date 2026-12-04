@@ -5,11 +5,18 @@ import concurrent.futures
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import time
 
+def compose_project(value):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", value):
+        raise argparse.ArgumentTypeError("expected a Compose project name")
+    return value
+
+
 parser = argparse.ArgumentParser()
-parser.add_argument('project')
+parser.add_argument('project', type=compose_project)
 parser.add_argument('--image', required=True)
 parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()

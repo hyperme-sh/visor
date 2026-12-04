@@ -1,9 +1,10 @@
 """Validate a native container build before recording its downloadable archive."""
 import hashlib
 import json
+import os
 import re
+import stat
 import sys
-from pathlib import Path
 
 
 def validate(image, architecture, revision):
@@ -31,16 +32,20 @@ def validate(image, architecture, revision):
 
 
 def main():
-    inspect_path, archive_path, architecture, revision, output = sys.argv[1:]
-    images = json.loads(Path(inspect_path).read_text())
+    architecture, revision = sys.argv[1:]
+    images = json.load(sys.stdin)
     if not isinstance(images, list) or len(images) != 1:
         raise ValueError("expected exactly one image")
     manifest = validate(images[0], architecture, revision)
-    archive = Path(archive_path)
-    with archive.open("rb") as stream:
+    archive = f"visor-container-{architecture}.tar.gz"
+    fd = os.open(archive, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("expected a regular image archive")
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    manifest["archive"] = {"name": archive.name, "sha256": digest, "bytes": archive.stat().st_size}
-    Path(output).write_text(json.dumps(manifest, indent=2) + "\n")
+    manifest["archive"] = {"name": archive, "sha256": digest, "bytes": info.st_size}
+    print(json.dumps(manifest, indent=2))
 
 
 if __name__ == "__main__":

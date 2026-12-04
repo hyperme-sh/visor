@@ -1,6 +1,10 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21") }
+}
+
 plugins {
     id("com.android.application") version "9.5.3"
-    id("org.jetbrains.kotlin.android") version "2.4.21"
 }
 
 android {
@@ -23,7 +27,6 @@ android {
         jniLibs.keepDebugSymbols += "**/*.so"
     }
 }
-kotlin { jvmToolchain(17) }
 dependencies {
     implementation(files(providers.environmentVariable("VISOR_MOBILE_AAR").get()))
     implementation("net.java.dev.jna:jna:5.19.1@aar")

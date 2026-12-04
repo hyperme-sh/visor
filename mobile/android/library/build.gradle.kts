@@ -1,8 +1,12 @@
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21") }
+}
+
 plugins {
-    id("com.android.library") version "8.9.1"
-    id("org.jetbrains.kotlin.android") version "2.4.21"
+    id("com.android.library") version "9.5.3"
 }
 
 val bindings = providers.environmentVariable("VISOR_MOBILE_BINDINGS").get()
@@ -24,7 +28,7 @@ android {
         minSdk = 28
         consumerProguardFiles("consumer-rules.pro")
     }
-    sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated/visor-sources"))
+    sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/visor-sources"))
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/visor-jni"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -33,7 +37,6 @@ android {
     buildTypes { getByName("release") { isMinifyEnabled = false } }
     packaging { jniLibs.keepDebugSymbols += "**/libhypermesh_visor_mobile.so" }
 }
-kotlin { jvmToolchain(17) }
 dependencies { api("net.java.dev.jna:jna:5.19.1@aar") }
 tasks.named("preBuild") { dependsOn(stageSources, stageNative) }
 tasks.withType<AbstractArchiveTask>().configureEach {

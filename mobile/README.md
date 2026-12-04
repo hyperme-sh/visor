@@ -132,7 +132,7 @@ load alignment, and absence of injected manifest permissions/components. See
 [Android library consumption](android/LIBRARY.md). It is a library artifact;
 native apps, device enrollment, VPN, agent access and store signing remain open.
 
-For a local build with Android SDK 35, NDK, Java 17 and Gradle 8.11.1 already
+For a local build with Android SDK 35, NDK, Java 17 and Gradle 9.6.0 already
 available, follow the CI job's binding-generation and ARM64 release-build steps,
 then set `VISOR_MOBILE_BINDINGS` and `VISOR_MOBILE_ANDROID_LIB` to those exact
 outputs before running `gradle -p mobile/android/library assembleRelease`.

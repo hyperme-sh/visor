@@ -85,6 +85,11 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384'
           cargo build --locked --release --manifest-path mobile/core/Cargo.toml --lib --target aarch64-linux-android
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        if: matrix.language == 'java-kotlin'
+        with:
+          gradle-version: '9.6.0'
+          cache-disabled: true
       - name: Compile the Kotlin store contracts and Android libraries
         if: matrix.language == 'java-kotlin'
         run: |
@@ -98,15 +103,14 @@ jobs:
             -classpath "$android_jar:$RUNNER_TEMP/mobile-kotlin/jna-5.17.0.jar" \
             -d "$RUNNER_TEMP/mobile-kotlin/contract.jar"
 
-          gradle="$PWD/mobile/app/android/gradlew"
           trace_flags=(--no-daemon --no-build-cache --rerun-tasks -Pkotlin.incremental=false -Pkotlin.compiler.execution.strategy=in-process)
           export VISOR_MOBILE_BINDINGS="$RUNNER_TEMP/mobile-bindings"
           export VISOR_MOBILE_ANDROID_LIB="$PWD/mobile/core/target/aarch64-linux-android/release/libhypermesh_visor_mobile.so"
           export VISOR_MOBILE_AAR="$PWD/mobile/android/library/build/outputs/aar/hypermesh-visor-mobile-release.aar"
           export VISOR_TUNNEL_AAR="$PWD/mobile/android/tunnel/build/outputs/aar/hypermesh-visor-tunnel-release.aar"
-          "$gradle" -p mobile/android/library "${trace_flags[@]}" assembleRelease
-          "$gradle" -p mobile/android/tunnel "${trace_flags[@]}" assembleRelease compileReleaseUnitTestKotlin
-          "$gradle" -p mobile/android/consumer "${trace_flags[@]}" compileReleaseKotlin
+          gradle -p mobile/android/library "${trace_flags[@]}" assembleRelease
+          gradle -p mobile/android/tunnel "${trace_flags[@]}" assembleRelease compileReleaseUnitTestKotlin
+          gradle -p mobile/android/consumer "${trace_flags[@]}" compileReleaseKotlin
           printf 'VISOR_MOBILE_AAR=%s\nVISOR_TUNNEL_AAR=%s\n' "$VISOR_MOBILE_AAR" "$VISOR_TUNNEL_AAR" >> "$GITHUB_ENV"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: matrix.language == 'java-kotlin'

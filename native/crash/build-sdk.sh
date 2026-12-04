@@ -16,7 +16,7 @@ git -C "$work/source" fetch --no-tags --depth=1 origin "$revision"
 git -C "$work/source" checkout -q --detach FETCH_HEAD
 [[ $(git -C "$work/source" rev-parse HEAD) == "$revision" ]]
 git -C "$work/source" submodule update --init --recursive --depth=1
-python3 "$repo/native/crash/prepare-sdk.py" "$work/source"
+(cd "$work/source" && python3 "$repo/native/crash/prepare-sdk.py")
 shared=ON
 # Positional arguments stay safe under nounset in the macOS system Bash.
 set --

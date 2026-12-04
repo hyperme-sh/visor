@@ -1,6 +1,6 @@
 plugins {
     id("com.android.library") version "8.9.1"
-    id("org.jetbrains.kotlin.android") version "2.1.20"
+    id("org.jetbrains.kotlin.android") version "2.4.21"
 }
 android {
     namespace = "sh.hyperme.visor.mobile.tunnel"

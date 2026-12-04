@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application") version "8.9.1"
-    id("org.jetbrains.kotlin.android") version "2.1.20"
+    id("org.jetbrains.kotlin.android") version "2.4.21"
 }
 
 android {
@@ -26,6 +26,6 @@ android {
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(files(providers.environmentVariable("VISOR_MOBILE_AAR").get()))
-    implementation("net.java.dev.jna:jna:5.17.0@aar")
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.1.20")
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21")
 }

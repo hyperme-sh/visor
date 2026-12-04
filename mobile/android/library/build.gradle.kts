@@ -2,7 +2,7 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask
 
 plugins {
     id("com.android.library") version "8.9.1"
-    id("org.jetbrains.kotlin.android") version "2.1.20"
+    id("org.jetbrains.kotlin.android") version "2.4.21"
 }
 
 val bindings = providers.environmentVariable("VISOR_MOBILE_BINDINGS").get()
@@ -34,7 +34,7 @@ android {
     packaging { jniLibs.keepDebugSymbols += "**/libhypermesh_visor_mobile.so" }
 }
 kotlin { jvmToolchain(17) }
-dependencies { api("net.java.dev.jna:jna:5.17.0@aar") }
+dependencies { api("net.java.dev.jna:jna:5.19.1@aar") }
 tasks.named("preBuild") { dependsOn(stageSources, stageNative) }
 tasks.withType<AbstractArchiveTask>().configureEach {
     isPreserveFileTimestamps = false

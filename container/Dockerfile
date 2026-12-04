@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
 ARG RUNTIME_BASE=debian:trixie-slim
-FROM golang:1.26.5-alpine AS cli
+FROM golang:1.27.4-alpine AS cli
 WORKDIR /cli
 COPY third_party/hypermesh-cli ./
 RUN CGO_ENABLED=0 go test -mod=readonly ./... && \
     CGO_ENABLED=0 go build -mod=readonly -buildvcs=false -trimpath -o /out/hypermesh ./cmd/hypermesh && \
     /out/hypermesh --help
-FROM rust:1.90.0-bookworm AS toolchain
+FROM rust:1.100.1-bookworm AS toolchain
 FROM toolchain AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./

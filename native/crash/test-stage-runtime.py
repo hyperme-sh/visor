@@ -1,4 +1,4 @@
-"""Runtime file-selection contracts; fixture files are never executed."""
+"""SDK and runtime file-selection contracts using synthetic files."""
 from pathlib import Path
 import os
 import subprocess
@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).with_name("stage-runtime.py")
+PREPARE = Path(__file__).resolve().with_name("prepare-sdk.py")
 REVISION = "a" * 40
 
 
@@ -59,6 +60,31 @@ class StageRuntimeTests(unittest.TestCase):
         result, target = self.run_stage("linux")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(target.exists())
+
+
+class PrepareSdkTests(unittest.TestCase):
+    def test_refuses_command_line_path(self):
+        with tempfile.TemporaryDirectory() as source:
+            result = subprocess.run([sys.executable, str(PREPARE), source], cwd=source,
+                                    capture_output=True, text=True)
+        self.assertIn("must run inside the private SDK checkout", result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+
+    @unittest.skipIf(os.name == "nt", "Unix symlink fixture")
+    def test_refuses_linked_sdk_source_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            backend = source / "src/backends/sentry_backend_crashpad.cpp"
+            backend.parent.mkdir(parents=True)
+            outside = root / "outside"
+            outside.write_text("outside the checkout")
+            backend.symlink_to(outside)
+            result = subprocess.run([sys.executable, str(PREPARE)], cwd=source,
+                                    capture_output=True, text=True)
+            self.assertIn("unexpected link in SDK file", result.stderr)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(outside.read_text(), "outside the checkout")
 
 
 if __name__ == "__main__":

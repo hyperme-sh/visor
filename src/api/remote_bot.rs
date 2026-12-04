@@ -690,7 +690,14 @@ mod tests {
             .body(Body::from(json!({"planeTaskId":plane, "artifact":artifact}).to_string()))
             .unwrap();
         let publisher = tokio::spawn({
-            let drafts = [body.clone(), body.clone(), body.clone(), workbook.clone(), preview.clone()];
+            let drafts = [
+                body.clone(),
+                body.clone(),
+                body.clone(),
+                body.clone(),
+                workbook.clone(),
+                preview.clone(),
+            ];
             async move {
                 for (attempt, body) in drafts.into_iter().enumerate() {
                     let (stream, _) = reporter.accept().await.unwrap();
@@ -703,10 +710,14 @@ mod tests {
                             "version": 1, "report": report, "artifact": body,
                         })
                     );
+                    if attempt == 0 {
+                        // The reporter received the full draft, but its reply was lost.
+                        continue;
+                    }
                     let draft = &body["draft"];
                     let mut response = json!({"version":1,"taskId":draft["taskId"],
                         "artifactId":draft["artifactId"],"revisionId":draft["revisionId"]});
-                    if attempt == 2 {
+                    if attempt == 3 {
                         response["revisionId"] = json!(Uuid::new_v4());
                     }
                     stream
@@ -724,6 +735,8 @@ mod tests {
             publish(State(state.clone()), request(Uuid::new_v4())).await,
             Err(error) if error.status == StatusCode::FORBIDDEN,
         ));
+        let lost = control_router(state.clone()).oneshot(http_request(&body)).await.unwrap();
+        assert_eq!(lost.status(), StatusCode::SERVICE_UNAVAILABLE);
         let response = control_router(state.clone()).oneshot(http_request(&body)).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let reply = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();

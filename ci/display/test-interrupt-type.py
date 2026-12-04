@@ -18,7 +18,7 @@ class InterruptTests(unittest.TestCase):
     def run_observer(self, emit, ack=b"ok\n", child=False):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
-            log, ready = base / "xev", base / "ready"
+            log, ready = base / "xev.log", base / "type-observer-1.ready"
             log.write_bytes(b"old keysym 0x71, q\n")
             offset = log.stat().st_size
             cr, cw = os.pipe()
@@ -30,14 +30,18 @@ class InterruptTests(unittest.TestCase):
                     # just Python threads sharing open descriptors.
                     completed = subprocess.run([
                         "bash", "-c",
-                        'spawn_request() { "$@" & child=$!; }; observe() { python3 "$1" "$2" "$3" 1 0 "$6" "$7" "$8" <&"$5" >&"$4"; }; spawn_request observe "$@"; wait "$child"',
+                        'spawn_request() { "$@" & child=$!; }; observe() { python3 "$1" "$2" 1 <&"$4" >&"$3" 3<"$5" 4<"$5" 5<"$5"; }; spawn_request observe "$@"; wait "$child"',
                         "observer", str(Path(__file__).with_name("interrupt-type.py")),
-                        str(log), str(offset), str(cw), str(ar), str(base / "lock"), str(ready), str(base / "result"),
+                        str(offset), str(cw), str(ar), str(base),
                     ], pass_fds=(cw, ar), capture_output=True, text=True, timeout=6)
                     import json
-                    result.append(json.loads((base / "result").read_text()))
+                    result.append(json.loads((base / "type-observer-1.json").read_text()))
                 else:
-                    result.append(observer.interrupt(log, offset, cw, ar, base / "lock", ready, timeout=0.5))
+                    fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+                    try:
+                        result.append(observer.interrupt(offset, cw, ar, fd, fd, fd, 1, timeout=0.5))
+                    finally:
+                        os.close(fd)
             worker = threading.Thread(target=run)
             try:
                 worker.start()
@@ -85,6 +89,19 @@ class InterruptTests(unittest.TestCase):
         result = self.run_observer(False)
         self.assertFalse(result["observed_q"])
         self.assertFalse(result["acknowledged"])
+
+    def test_observer_refuses_linked_fixture_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            outside = base / "outside"
+            outside.write_bytes(b"unrelated")
+            (base / "xev.log").symlink_to(outside)
+            fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with self.assertRaises(OSError):
+                    observer.open_file(fd, "xev.log", os.O_RDONLY, "rb")
+            finally:
+                os.close(fd)
 
     def test_rejected_physical_input_is_not_success(self):
         result = self.run_observer(True, b"err\n")

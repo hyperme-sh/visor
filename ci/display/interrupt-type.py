@@ -7,20 +7,34 @@ The bounded log observer emits timing evidence even when the overlap is missed.
 import fcntl
 import json
 import os
-from pathlib import Path
 import select
+import stat
 import sys
 import time
 
 
-def interrupt(log, offset, command_fd, ack_fd, lock, ready, timeout=5):
+def open_file(directory, name, flags, mode):
+    parent = os.fstat(directory)
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid() or parent.st_mode & 0o022:
+        raise ValueError("expected a harness-owned directory")
+    fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+        os.close(fd)
+        raise ValueError("expected a harness-owned regular file")
+    return os.fdopen(fd, mode)
+
+
+def interrupt(offset, command_fd, ack_fd, log_dir, lock_dir, output_dir, attempt, timeout=5):
     started = time.monotonic_ns()
     evidence = {"observed_q": False, "acknowledged": False}
     deadline = time.monotonic() + timeout
     try:
-        with open(log, "rb") as events, open(lock, "a") as guard:
+        with (open_file(log_dir, "xev.log", os.O_RDONLY, "rb") as events,
+              open_file(lock_dir, "uinput.cmd.lock", os.O_WRONLY | os.O_CREAT | os.O_APPEND, "a") as guard):
             events.seek(offset)
-            Path(ready).touch()
+            with open_file(output_dir, f"type-observer-{attempt}.ready", os.O_WRONLY | os.O_CREAT | os.O_EXCL, "w"):
+                pass
             pending = b""
             while time.monotonic() < deadline:
                 pending += events.read(65536)
@@ -60,7 +74,7 @@ def interrupt(log, offset, command_fd, ack_fd, lock, ready, timeout=5):
                     return evidence
                 time.sleep(0.001)
             raise TimeoutError("no typed q observed")
-    except (OSError, RuntimeError, TimeoutError) as error:
+    except (OSError, RuntimeError, TimeoutError, ValueError) as error:
         evidence["error"] = str(error)
         return evidence
     finally:
@@ -68,7 +82,10 @@ def interrupt(log, offset, command_fd, ack_fd, lock, ready, timeout=5):
 
 
 if __name__ == "__main__":
-    result = interrupt(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]),
-                       int(sys.argv[4]), sys.argv[5], sys.argv[6])
-    Path(sys.argv[7]).write_text(json.dumps(result) + "\n")
+    offset, attempt = map(int, sys.argv[1:])
+    if offset < 0 or not 1 <= attempt <= 3:
+        raise SystemExit("invalid observer scope")
+    result = interrupt(offset, 1, 0, 3, 4, 5, attempt)
+    with open_file(5, f"type-observer-{attempt}.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, "w") as report:
+        report.write(json.dumps(result) + "\n")
     sys.exit(0 if result["acknowledged"] else 1)

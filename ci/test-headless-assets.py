@@ -7,6 +7,7 @@ spec = importlib.util.spec_from_file_location("assets", Path(__file__).with_name
 assets = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(assets)
 REVISION = "a" * 40
+CONDUCTOR_TAG = "v0.1.0"
 
 
 class AssetContracts(unittest.TestCase):
@@ -24,7 +25,7 @@ class AssetContracts(unittest.TestCase):
             source.mkdir(parents=True)
             for suffix in assets.SUFFIXES:
                 (source / f"hypermesh-visor-headless-{arch}{suffix}").write_bytes(arch.encode())
-            (source / "build.txt").write_text(f"visor={REVISION}\nconductor={'b' * 40}\narchitecture={arch}\n")
+            (source / "build.txt").write_text(f"visor={REVISION}\nconductor={CONDUCTOR_TAG}\narchitecture={arch}\n")
             self.manifest(source)
         self.manifest(self.dist)
         self.original = {p.name: p.read_bytes() for p in self.dist.iterdir()}
@@ -46,7 +47,17 @@ class AssetContracts(unittest.TestCase):
         self.assertEqual(len(list(self.dist.iterdir())), 19)
         assets.verify(self.dist, {p.name for p in self.dist.iterdir()} - {"checksums.txt"})
         for arch in assets.ARCHES:
-            self.assertIn(f"architecture={arch}", (self.dist / f"hypermesh-visor-headless-{arch}-build.txt").read_text())
+            metadata = (self.dist / f"hypermesh-visor-headless-{arch}-build.txt").read_text()
+            self.assertIn(f"architecture={arch}\n", metadata)
+            self.assertIn(f"conductor={CONDUCTOR_TAG}\n", metadata)
+
+    def test_older_bundles_with_conductor_commit_are_still_accepted(self):
+        for arch in assets.ARCHES:
+            source = self.bundles / arch
+            path = source / "build.txt"
+            path.write_text(path.read_text().replace(CONDUCTOR_TAG, "b" * 40))
+            self.manifest(source)
+        assets.assemble(self.dist, self.bundles, REVISION)
 
     def test_tampered_package_is_rejected(self):
         (self.bundles / "aarch64" / "hypermesh-visor-headless-aarch64.apk").write_bytes(b"tampered")
@@ -63,7 +74,11 @@ class AssetContracts(unittest.TestCase):
         source = self.bundles / "aarch64"
         path = source / "build.txt"
         original = path.read_text()
-        for invalid in [original.replace("architecture=aarch64", "architecture=x86_64"), original.replace("b" * 40, "c" * 40)]:
+        for invalid in (
+            original.replace("architecture=aarch64", "architecture=x86_64"),
+            original.replace(CONDUCTOR_TAG, "v0.1.1"),
+            original.replace(CONDUCTOR_TAG, "main"),
+        ):
             path.write_text(invalid)
             self.manifest(source)
             self.rejects_without_changing_desktop()

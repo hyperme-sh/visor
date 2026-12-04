@@ -49,11 +49,11 @@ def isolated_keychain(path, command=security):
             raise RuntimeError('Temporary keychain cleanup failed') from errors[0]
 
 
-def is_disposable_macos_ci(platform, env):
+def runner_refusal(platform, env):
     if platform != 'darwin' or env.get('GITHUB_ACTIONS') != 'true':
-        return False
+        return 'requires a macOS GitHub Actions job'
     if env.get('RUNNER_ENVIRONMENT') == 'github-hosted':
-        return True
+        return None
 
     # Bind the self-hosted exception to the private main-branch dispatch.
     workflow_ref = f"{env.get('GITHUB_REPOSITORY', '')}/.github/workflows/visor-apple-ci.yml@refs/heads/main"
@@ -64,37 +64,42 @@ def is_disposable_macos_ci(platform, env):
         'GITHUB_WORKFLOW_REF': workflow_ref,
         'GITHUB_EVENT_NAME': 'workflow_dispatch',
     }
-    if any(env.get(name) != value for name, value in required.items()):
-        return False
+    for name, value in required.items():
+        if env.get(name) != value:
+            return f'expected private Apple silicon workflow metadata in {name}'
     runner_name = env.get('RUNNER_NAME', '')
     if not re.fullmatch(r'infra-apple-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', runner_name):
-        return False
+        return 'expected a disposable runner name'
 
     # Inspect only the server-provided runner settings. A standing registration
     # lacks the explicit one-job flag even if other workflow metadata matches.
     temp = Path(env.get('RUNNER_TEMP', ''))
     if not temp.is_absolute():
-        return False
+        return 'expected an absolute runner temp directory'
     try:
         temp = temp.resolve(strict=True)
         if temp.name != '_temp' or temp.parent.name != '_work':
-            return False
+            return 'expected the runner temp directory under its work directory'
         runner_dir = temp.parents[1]
         if not re.fullmatch(r'infra-apple-runner\.[A-Za-z0-9]{8}', runner_dir.name):
-            return False
+            return 'expected a disposable runner directory'
         settings = runner_dir / '.runner'
         if settings.is_symlink() or not settings.is_file():
-            return False
-        config = json.loads(settings.read_text(encoding='utf-8'))
+            return 'expected a local runner settings file'
+        config = json.loads(settings.read_text(encoding='utf-8-sig'))
     except (OSError, RuntimeError, ValueError):
-        return False
-    return (isinstance(config, dict) and config.get('ephemeral') is True
-            and config.get('agentName') == runner_name and config.get('workFolder') == '_work')
+        return 'could not read runner settings'
+    if not isinstance(config, dict) or config.get('ephemeral') is not True:
+        return 'runner settings did not declare a one-job registration'
+    if config.get('agentName') != runner_name or config.get('workFolder') != '_work':
+        return 'runner settings did not match the job runner'
+    return None
 
 
 def main():
-    if not is_disposable_macos_ci(sys.platform, os.environ):
-        raise SystemExit('This contract requires an approved disposable macOS CI runner')
+    refusal = runner_refusal(sys.platform, os.environ)
+    if refusal:
+        raise SystemExit(f'Keychain contract refused: {refusal}')
     repo = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix='visor-keychain-') as directory:
         root = Path(directory).resolve()
@@ -134,8 +139,8 @@ class RunnerContracts(unittest.TestCase):
         self.settings.write_text(json.dumps(self.config), encoding='utf-8')
 
     def test_accepts_disposable_mac_and_preserves_hosted_path(self):
-        self.assertTrue(is_disposable_macos_ci('darwin', self.env))
-        self.assertTrue(is_disposable_macos_ci('darwin', {
+        self.assertIsNone(runner_refusal('darwin', self.env))
+        self.assertIsNone(runner_refusal('darwin', {
             'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted',
         }))
 
@@ -151,30 +156,30 @@ class RunnerContracts(unittest.TestCase):
             'GITHUB_EVENT_NAME': 'pull_request',
         }.items():
             with self.subTest(name=name):
-                self.assertFalse(is_disposable_macos_ci('darwin', dict(self.env, **{name: value})))
-        self.assertFalse(is_disposable_macos_ci('linux', self.env))
-        self.assertFalse(is_disposable_macos_ci('darwin', {}))
+                self.assertIsNotNone(runner_refusal('darwin', dict(self.env, **{name: value})))
+        self.assertIsNotNone(runner_refusal('linux', self.env))
+        self.assertIsNotNone(runner_refusal('darwin', {}))
 
     def test_requires_matching_ephemeral_registration(self):
         for changes in ({'ephemeral': False}, {'ephemeral': 'true'}, {'ephemeral': None},
                         {'agentName': 'macmini-ci-fyberlabs'}, {'workFolder': 'elsewhere'}):
             with self.subTest(changes=changes):
                 self.settings.write_text(json.dumps(dict(self.config, **changes)), encoding='utf-8')
-                self.assertFalse(is_disposable_macos_ci('darwin', self.env))
+                self.assertIsNotNone(runner_refusal('darwin', self.env))
         standing_config = dict(self.config)
         del standing_config['ephemeral']
         self.settings.write_text(json.dumps(standing_config), encoding='utf-8')
-        self.assertFalse(is_disposable_macos_ci('darwin', self.env))
+        self.assertIsNotNone(runner_refusal('darwin', self.env))
         self.settings.write_text('invalid JSON', encoding='utf-8')
-        self.assertFalse(is_disposable_macos_ci('darwin', self.env))
+        self.assertIsNotNone(runner_refusal('darwin', self.env))
         self.settings.unlink()
-        self.assertFalse(is_disposable_macos_ci('darwin', self.env))
+        self.assertIsNotNone(runner_refusal('darwin', self.env))
 
     def test_rejects_redirected_settings(self):
         elsewhere = self.settings.with_name('other-settings')
         self.settings.rename(elsewhere)
         self.settings.symlink_to(elsewhere)
-        self.assertFalse(is_disposable_macos_ci('darwin', self.env))
+        self.assertIsNotNone(runner_refusal('darwin', self.env))
 
 
 class CleanupContracts(unittest.TestCase):

@@ -150,7 +150,10 @@ artifact and revision IDs in `previewBase`. Use these as the draft's
 `artifactId` and `base`.
 
 The workbook includes the selected revision and the quote in cents from
-Pricing B5. A refused or mismatched source stops the read before any output.
+Pricing B5. After reading the revisions, Visor rechecks the same Plane
+delivery at the saved cursor using the enrolled agent session. If the
+delivery or grant changed while the sources were loading, request the current
+handoff before continuing. A refused or mismatched read returns no checkpoint.
 
 ### Submit a Squad artifact from a completed delivery
 

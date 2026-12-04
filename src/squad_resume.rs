@@ -117,29 +117,29 @@ impl ResumeRequest {
         })
     }
 
-    fn body(&self) -> Value {
+    fn body(&self, since: u64) -> Value {
         json!({
             "action": "resume",
             "forum": self.forum,
             "planeTaskId": self.delivery,
-            "since": self.cursor
+            "since": since
         })
     }
 
-    fn context(&self, value: Value) -> Result<Value, &'static str> {
+    fn context(&self, value: Value, since: u64) -> Result<Value, &'static str> {
         let cursor = value["cursor"].as_u64().ok_or("invalid Squad cursor")?;
         let valid_task = value["taskId"].as_str().is_some_and(|task| {
             canonical_id(task) && self.task.as_deref().is_none_or(|expected| task == expected)
         });
         let bound = match value["changed"].as_bool() {
             Some(false) => {
-                cursor == self.cursor
+                cursor == since
                     && cursor != 0
                     && value["planeTaskId"].is_null()
                     && value["delegate"].is_null()
             }
             Some(true) => {
-                cursor > self.cursor
+                cursor > since
                     && value["planeTaskId"].as_str() == Some(self.delivery.as_str())
                     && value["delegate"].as_str() == Some(self.agent.as_str())
             }
@@ -159,7 +159,8 @@ impl ResumeRequest {
         &self,
         mut fetch: impl FnMut(Value, usize) -> Result<Value, &'static str>,
     ) -> Result<Value, &'static str> {
-        let context = self.context(fetch(self.body(), MAX_CONTEXT_BYTES)?)?;
+        let context =
+            self.context(fetch(self.body(self.cursor), MAX_CONTEXT_BYTES)?, self.cursor)?;
         let Some(sources) = &self.sources else {
             return Ok(context);
         };
@@ -183,6 +184,15 @@ impl ResumeRequest {
                 MAX_ARTIFACT_BYTES,
             )?;
             result["previewBase"] = preview_base(&prior, task, revision)?;
+        }
+        // Artifact reads check access by task. Revalidate the exact delivery
+        // after those reads in case the owner replaced its assignment or grant.
+        let cursor = result["context"]["cursor"]
+            .as_u64()
+            .ok_or("invalid Squad cursor")?;
+        let current = self.context(fetch(self.body(cursor), MAX_CONTEXT_BYTES)?, cursor)?;
+        if current["changed"] != false {
+            return Err("Squad delivery changed while reading handoff sources");
         }
         Ok(result)
     }
@@ -476,7 +486,7 @@ mod tests {
         assert_eq!(resumed["sources"], first["context"]["sources"]);
         assert_eq!(resumed["stage"], first["context"]["stage"]);
         assert_eq!(resumed["handoff"]["note"], first["context"]["handoff"]["note"]);
-        assert_eq!(calls, 9);
+        assert_eq!(calls, 10);
     }
 
     #[test]
@@ -487,7 +497,7 @@ mod tests {
             "https://squad.example.test/api/squad/forum_partner_fixture/project"
         );
         assert_eq!(
-            request.body(),
+            request.body(0),
             json!({"action":"resume", "forum":"forum_partner_fixture", "planeTaskId":DELIVERY, "since":0})
         );
         for origin in [
@@ -509,7 +519,7 @@ mod tests {
             request.url.path(),
             "/api/squad/forum_another-Squad_2/project"
         );
-        assert_eq!(request.body()["forum"], args[1].as_str());
+        assert_eq!(request.body(0)["forum"], args[1].as_str());
 
         for forum in [
             "pilot",
@@ -529,7 +539,7 @@ mod tests {
         let request = ResumeRequest::parse(&args("https://squad.example.test")).unwrap();
         let context = json!({"changed":true, "cursor":4, "taskId":TASK,
             "planeTaskId":DELIVERY, "delegate":request.agent, "branch":[], "sources":[]});
-        let read = |value: &Value| request.context(value.clone());
+        let read = |value: &Value| request.context(value.clone(), 0);
         assert_eq!(read(&context).unwrap(), context);
         for (key, value) in [
             ("planeTaskId", json!(TASK)),
@@ -553,9 +563,9 @@ mod tests {
         args.push(TASK.into());
         let request = ResumeRequest::parse(&args).unwrap();
         let value = json!({"taskId":TASK,"cursor":4,"changed":false});
-        assert_eq!(request.context(value.clone()).unwrap(), value);
+        assert_eq!(request.context(value.clone(), 4).unwrap(), value);
         let wrong_task = json!({"taskId":DELIVERY,"cursor":4,"changed":false});
-        assert!(request.context(wrong_task).is_err());
+        assert!(request.context(wrong_task, 4).is_err());
     }
 
     #[test]
@@ -565,9 +575,9 @@ mod tests {
         let request = ResumeRequest::parse(&args).unwrap();
         let mut response = json!({"changed":true, "cursor":4, "taskId":TASK,
             "planeTaskId":DELIVERY, "delegate":request.agent});
-        assert!(request.context(response.clone()).is_ok());
+        assert!(request.context(response.clone(), 0).is_ok());
         response["taskId"] = json!(DELIVERY);
-        assert!(request.context(response).is_err());
+        assert!(request.context(response, 0).is_err());
     }
 
     #[test]
@@ -669,7 +679,7 @@ mod tests {
         assert!(original.read(|_, _| Ok(context.clone())).is_err());
         assert!(successor.read(|_, _| Err("enrolled grant revoked")).is_err());
 
-        let mut script = [
+        let script = [
             ("resume", SUCCESSOR, context),
             ("brief-read", BRIEF, json!({"brief":{"taskId":TASK,"id":BRIEF,
                 "selected":{"id":BRIEF,"markdown":"A 30-day pilot for 10 seats"}}})),
@@ -678,25 +688,65 @@ mod tests {
                 "selected":{"id":EDITED,"inputs":{"quantity":10,"unitPriceCents":12000,"discountBps":1000}}}})),
             ("preview-read", PRIOR, json!({"preview":{"taskId":TASK,"id":SUCCESSOR,
                 "current":PRIOR,"selected":{"id":PRIOR}}})),
-        ].into_iter();
-        let handoff = successor.read(|body, limit| {
-            let (action, id, response) = script.next().expect("unexpected Squad request");
-            let expected = if action == "resume" {
-                assert_eq!(limit, MAX_CONTEXT_BYTES);
-                json!({"action":action,"forum":"forum_partner_fixture","planeTaskId":id,"since":0})
+        ];
+        let unchanged = json!({"taskId":TASK,"changed":false,"cursor":9});
+        let advanced = json!({"taskId":TASK,"changed":true,"cursor":10,
+            "planeTaskId":SUCCESSOR,"delegate":successor.agent});
+        let mut wrong_task = unchanged.clone();
+        wrong_task["taskId"] = json!(DELIVERY);
+        for (status, check, expected_exit) in [
+            (403, json!({}), ExitCode::from(1)),
+            (404, json!({}), ExitCode::from(1)),
+            (200, advanced, ExitCode::from(1)),
+            (200, wrong_task, ExitCode::from(1)),
+            (200, unchanged, ExitCode::SUCCESS),
+        ] {
+            let mut requests = script.iter();
+            let mut rechecked = false;
+            let mut out = Vec::new();
+            let exit = run_with_transport(
+                successor_args.clone().into_iter(),
+                &b"successor.fixture\n"[..],
+                &mut out,
+                |url, authorization, body| {
+                    assert_eq!(url.path(), "/api/squad/forum_partner_fixture/project");
+                    assert_eq!(
+                        authorization.strip_prefix("Bearer "),
+                        Some("successor.fixture")
+                    );
+                    let (status, response) = if let Some((action, id, response)) = requests.next() {
+                        let expected = if *action == "resume" {
+                            json!({"action":action,"forum":"forum_partner_fixture","planeTaskId":id,"since":0})
+                        } else {
+                            json!({"action":action,"forum":"forum_partner_fixture","taskId":TASK,"revisionId":id})
+                        };
+                        assert_eq!(body, expected);
+                        (200, response)
+                    } else {
+                        assert!(!rechecked);
+                        rechecked = true;
+                        assert_eq!(body, json!({"action":"resume","forum":"forum_partner_fixture",
+                            "planeTaskId":SUCCESSOR,"since":9}));
+                        (status, &check)
+                    };
+                    let response = Box::new(std::io::Cursor::new(response.to_string()));
+                    Ok((status, response as Box<dyn Read + Send + Sync>))
+                },
+            );
+            assert_eq!(exit, expected_exit);
+            assert!(requests.next().is_none());
+            assert!(rechecked);
+            if exit == ExitCode::SUCCESS {
+                let handoff: Value = serde_json::from_slice(&out).unwrap();
+                assert_eq!(handoff["context"]["taskId"], TASK);
+                assert_eq!(handoff["brief"]["selected"]["id"], BRIEF);
+                assert_eq!(handoff["workbook"]["selected"]["id"], EDITED);
+                assert_eq!(handoff["workbook"]["totalCents"], 108000);
+                assert_eq!(handoff["previewBase"]["revisionId"], PRIOR);
             } else {
-                assert_eq!(limit, MAX_ARTIFACT_BYTES);
-                json!({"action":action,"forum":"forum_partner_fixture","taskId":TASK,"revisionId":id})
-            };
-            assert_eq!(body, expected);
-            Ok(response)
-        }).unwrap();
-        assert!(script.next().is_none());
-        assert_eq!(handoff["context"]["taskId"], TASK);
-        assert_eq!(handoff["brief"]["selected"]["id"], BRIEF);
-        assert_eq!(handoff["workbook"]["selected"]["id"], EDITED);
-        assert_eq!(handoff["workbook"]["totalCents"], 108000);
-        assert_eq!(handoff["previewBase"]["revisionId"], PRIOR);
+                assert!(out.is_empty());
+            }
+        }
     }
 
     #[test]

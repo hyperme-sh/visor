@@ -174,6 +174,32 @@ connection fails before the result arrives, submit the identical draft with
 the same IDs and Plane task. To change the draft after it is accepted, use
 the next authorized proposal.
 
+### Resume and publish on a locally assigned Squad task
+
+The Squad owner opts the enrolled agent into artifact drafts and assigns the
+task directly. Run
+`hypermesh-visor squad-resume --local HTTPS_ORIGIN FORUM SQUAD_TASK_ID AGENT [CURSOR]`
+with the short-lived s3r.ch agent bearer on stdin. Visor checks the current
+direct assignment and returns the task's `taskRevision`. Pass the saved
+cursor on the next read to get a compact reply if the project cursor is unchanged.
+
+For exact handoff sources, pass `0 --sources BRIEF_REVISION WORKBOOK_REVISION`
+after the agent key. Optionally append `--preview-base PREVIEW_REVISION`.
+Visor rechecks the direct assignment after reading the requested revisions.
+
+On Unix, start the [s3r.ch local reporter](https://github.com/FyberLabs/s3r.ch/blob/master/docs/squad-agent-client.md#local-artifact-drafts)
+with the agent's private identity file and an owner-only state directory.
+Run `hypermesh-visor squad-publish --local /absolute/state/reporter.sock` and
+pass one JSON object on stdin with `version: 1`, the current `taskRevision`,
+and `artifact` containing its `kind` and unsigned `draft`. Visor verifies the
+reporter belongs to the current Unix user. The reporter holds the SEA key,
+obtains the enrolled agent session, and sends the signed draft to Squad.
+
+The command returns the task, artifact and revision IDs after the reporter
+confirms all three. After an interrupted reply, send the same draft and
+task revision. Squad checks the current assignment and grant on every
+submission, including retries.
+
 ### Squad MCP adapter contract
 
 The [existing Squad adapter](https://github.com/FyberLabs/s3r.ch/blob/master/docs/squad-agent-client.md)

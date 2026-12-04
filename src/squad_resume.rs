@@ -10,12 +10,13 @@ const MAX_BEARER_BYTES: usize = 8192;
 const MAX_CONTEXT_BYTES: usize = 16 * 1024;
 const MAX_ARTIFACT_BYTES: usize = 384 * 1024;
 const MAX_CURSOR: u64 = (1 << 53) - 1;
-const USAGE: &str = "usage: hypermesh-visor squad-resume HTTPS_ORIGIN FORUM PLANE_TASK_ID AGENT [CURSOR SQUAD_TASK_ID [--sources BRIEF_REVISION WORKBOOK_REVISION [--preview-base PREVIEW_REVISION]]]";
+const USAGE: &str = "usage: hypermesh-visor squad-resume HTTPS_ORIGIN FORUM PLANE_TASK_ID AGENT [CURSOR SQUAD_TASK_ID [--sources BRIEF_REVISION WORKBOOK_REVISION [--preview-base PREVIEW_REVISION]]]
+       hypermesh-visor squad-resume --local HTTPS_ORIGIN FORUM SQUAD_TASK_ID AGENT [CURSOR [--sources BRIEF_REVISION WORKBOOK_REVISION [--preview-base PREVIEW_REVISION]]]";
 
 struct ResumeRequest {
     url: Url,
     forum: String,
-    delivery: String,
+    delivery: Option<String>,
     agent: String,
     cursor: u64,
     task: Option<String>,
@@ -41,24 +42,32 @@ fn identity_part(value: &str) -> bool {
 
 impl ResumeRequest {
     fn parse(args: &[String]) -> Result<Self, &'static str> {
-        let [origin, forum, delivery, agent, tail @ ..] = args else {
+        let local = args.first().is_some_and(|arg| arg == "--local");
+        let args = if local { &args[1..] } else { args };
+        let [origin, forum, reference, agent, tail @ ..] = args else {
             return Err(USAGE);
         };
-        let (cursor, task, sources) = match tail {
-            [] => (0, None, None),
-            [cursor, task] if canonical_id(task) => (
-                cursor
-                    .parse::<u64>()
-                    .ok()
-                    .filter(|&value| value <= MAX_CURSOR)
-                    .ok_or("invalid Squad cursor")?,
-                Some(task.clone()),
-                None,
-            ),
-            [zero, task, flag, brief, workbook, preview @ ..]
-                if zero == "0"
+        let (cursor_arg, task, source_args) = match tail {
+            [] => (None, local.then(|| reference.clone()), &[][..]),
+            [cursor, rest @ ..] if local => (Some(cursor), Some(reference.clone()), rest),
+            [cursor, task, rest @ ..] if canonical_id(task) => {
+                (Some(cursor), Some(task.clone()), rest)
+            }
+            _ => return Err(USAGE),
+        };
+        let cursor = match cursor_arg {
+            None => 0,
+            Some(cursor) => cursor
+                .parse::<u64>()
+                .ok()
+                .filter(|&value| value <= MAX_CURSOR)
+                .ok_or("invalid Squad cursor")?,
+        };
+        let sources = match source_args {
+            [] => None,
+            [flag, brief, workbook, preview @ ..]
+                if cursor_arg.is_some_and(|cursor| cursor == "0")
                     && flag == "--sources"
-                    && canonical_id(task)
                     && canonical_id(brief)
                     && canonical_id(workbook) =>
             {
@@ -69,15 +78,11 @@ impl ResumeRequest {
                     }
                     _ => return Err(USAGE),
                 };
-                (
-                    0,
-                    Some(task.clone()),
-                    Some(RevisionSources {
-                        brief: brief.clone(),
-                        workbook: workbook.clone(),
-                        preview_base,
-                    }),
-                )
+                Some(RevisionSources {
+                    brief: brief.clone(),
+                    workbook: workbook.clone(),
+                    preview_base,
+                })
             }
             _ => return Err(USAGE),
         };
@@ -102,14 +107,14 @@ impl ResumeRequest {
         let valid_agent = agent
             .split_once('.')
             .is_some_and(|(key, suffix)| identity_part(key) && identity_part(suffix));
-        if !valid_forum || !canonical_id(delivery) || !valid_agent {
-            return Err("invalid Squad forum, Plane task, or enrolled agent");
+        if !valid_forum || !canonical_id(reference) || !valid_agent {
+            return Err("invalid Squad forum, task reference, or enrolled agent");
         }
         url.set_path(&format!("/api/squad/{forum}/project"));
         Ok(Self {
             url,
             forum: forum.clone(),
-            delivery: delivery.clone(),
+            delivery: (!local).then(|| reference.clone()),
             agent: agent.clone(),
             cursor,
             task,
@@ -118,12 +123,13 @@ impl ResumeRequest {
     }
 
     fn body(&self, since: u64) -> Value {
-        json!({
-            "action": "resume",
-            "forum": self.forum,
-            "planeTaskId": self.delivery,
-            "since": since
-        })
+        if let Some(delivery) = &self.delivery {
+            json!({"action":"resume", "forum":self.forum, "planeTaskId":delivery, "since":since})
+        } else {
+            // Check the current direct assignment. A compact upstream reply at a
+            // saved cursor does not identify whether it came from a Plane delivery.
+            json!({"action":"resume", "forum":self.forum, "taskId":self.task, "since":0})
+        }
     }
 
     fn context(&self, value: Value, since: u64) -> Result<Value, &'static str> {
@@ -131,22 +137,35 @@ impl ResumeRequest {
         let valid_task = value["taskId"].as_str().is_some_and(|task| {
             canonical_id(task) && self.task.as_deref().is_none_or(|expected| task == expected)
         });
-        let bound = match value["changed"].as_bool() {
-            Some(false) => {
+        let bound = match (&self.delivery, value["changed"].as_bool()) {
+            (Some(_), Some(false)) => {
                 cursor == since
                     && cursor != 0
                     && value["planeTaskId"].is_null()
                     && value["delegate"].is_null()
             }
-            Some(true) => {
+            (Some(delivery), Some(true)) => {
                 cursor > since
-                    && value["planeTaskId"].as_str() == Some(self.delivery.as_str())
+                    && value["planeTaskId"].as_str() == Some(delivery.as_str())
                     && value["delegate"].as_str() == Some(self.agent.as_str())
             }
-            None => false,
+            (None, Some(true)) => {
+                cursor != 0
+                    && cursor >= self.cursor
+                    && value["planeTaskId"].is_null()
+                    && value["delegate"].as_str() == Some(self.agent.as_str())
+                    && value["owner"].as_str() == Some(self.agent.as_str())
+                    && value["taskRevision"]
+                        .as_u64()
+                        .is_some_and(|revision| revision <= MAX_CURSOR)
+            }
+            _ => false,
         };
         if cursor > MAX_CURSOR || !valid_task || !bound {
             return Err("Squad context differs from the enrolled task");
+        }
+        if self.delivery.is_none() && cursor == self.cursor {
+            return Ok(json!({"taskId":value["taskId"], "cursor":cursor, "changed":false}));
         }
         Ok(value)
     }
@@ -159,20 +178,28 @@ impl ResumeRequest {
         &self,
         mut fetch: impl FnMut(Value, usize) -> Result<Value, &'static str>,
     ) -> Result<Value, &'static str> {
-        let context =
-            self.context(fetch(self.body(self.cursor), MAX_CONTEXT_BYTES)?, self.cursor)?;
+        let context = self.context(
+            fetch(self.body(self.cursor), MAX_CONTEXT_BYTES)?,
+            self.cursor,
+        )?;
         let Some(sources) = &self.sources else {
             return Ok(context);
         };
         let task = self.task.as_deref().ok_or("missing Squad source task")?;
         let brief = selected_revision(
-            fetch(self.artifact_body("brief-read", task, &sources.brief), MAX_ARTIFACT_BYTES)?,
+            fetch(
+                self.artifact_body("brief-read", task, &sources.brief),
+                MAX_ARTIFACT_BYTES,
+            )?,
             "brief",
             task,
             &sources.brief,
         )?;
         let workbook = selected_revision(
-            fetch(self.artifact_body("workbook-read", task, &sources.workbook), MAX_ARTIFACT_BYTES)?,
+            fetch(
+                self.artifact_body("workbook-read", task, &sources.workbook),
+                MAX_ARTIFACT_BYTES,
+            )?,
             "workbook",
             task,
             &sources.workbook,
@@ -185,14 +212,20 @@ impl ResumeRequest {
             )?;
             result["previewBase"] = preview_base(&prior, task, revision)?;
         }
-        // Artifact reads check access by task. Revalidate the exact delivery
-        // after those reads in case the owner replaced its assignment or grant.
-        let cursor = result["context"]["cursor"]
-            .as_u64()
-            .ok_or("invalid Squad cursor")?;
-        let current = self.context(fetch(self.body(cursor), MAX_CONTEXT_BYTES)?, cursor)?;
-        if current["changed"] != false {
-            return Err("Squad delivery changed while reading handoff sources");
+        // Revalidate the assignment after artifact reads, which are scoped by task.
+        if self.delivery.is_some() {
+            let cursor = result["context"]["cursor"]
+                .as_u64()
+                .ok_or("invalid Squad cursor")?;
+            let current = self.context(fetch(self.body(cursor), MAX_CONTEXT_BYTES)?, cursor)?;
+            if current["changed"] != false {
+                return Err("Squad delivery changed while reading handoff sources");
+            }
+        } else {
+            let current = self.context(fetch(self.body(0), MAX_CONTEXT_BYTES)?, 0)?;
+            if current != result["context"] {
+                return Err("Squad assignment changed while reading sources");
+            }
         }
         Ok(result)
     }
@@ -487,6 +520,104 @@ mod tests {
         assert_eq!(resumed["stage"], first["context"]["stage"]);
         assert_eq!(resumed["handoff"]["note"], first["context"]["handoff"]["note"]);
         assert_eq!(calls, 10);
+    }
+
+    fn local_args(tail: &[&str]) -> Vec<String> {
+        let mut args = args("https://squad.example.test");
+        args[2] = TASK.into();
+        args.insert(0, "--local".into());
+        args.extend(tail.iter().map(ToString::to_string));
+        args
+    }
+
+    #[test]
+    fn local_resume_checks_the_direct_assignment_even_at_the_saved_cursor() {
+        let args = local_args(&["7"]);
+        let request = ResumeRequest::parse(&args).unwrap();
+        let context = json!({"taskId":TASK, "changed":true, "cursor":7, "taskRevision":3,
+            "delegate":request.agent, "owner":request.agent, "sources":["https://squad.example.test/pricing"]});
+        let mut out = Vec::new();
+        let status = run_with_transport(
+            args.into_iter(),
+            &b"agent.fixture\n"[..],
+            &mut out,
+            |url, bearer, body| {
+                assert_eq!(url.path(), "/api/squad/forum_partner_fixture/project");
+                assert_eq!(bearer, "Bearer agent.fixture");
+                assert_eq!(
+                    body,
+                    json!({"action":"resume", "forum":"forum_partner_fixture", "taskId":TASK, "since":0})
+                );
+                Ok((200, Box::new(std::io::Cursor::new(context.to_string()))))
+            },
+        );
+        assert_eq!(status, ExitCode::SUCCESS);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&out).unwrap(),
+            json!({"taskId":TASK,"cursor":7,"changed":false})
+        );
+        for (key, value) in [
+            ("taskId", json!(DELIVERY)),
+            ("planeTaskId", json!(DELIVERY)),
+            ("owner", json!("someone else")),
+            ("delegate", json!("someone else")),
+            ("taskRevision", json!(MAX_CURSOR + 1)),
+            ("cursor", json!(6)),
+            ("changed", json!(false)),
+        ] {
+            let mut changed = context.clone();
+            changed[key] = value;
+            assert!(request.context(changed, 7).is_err(), "{key}");
+        }
+    }
+
+    #[test]
+    fn local_resume_rechecks_assignment_and_revision_after_reading_exact_sources() {
+        let request =
+            ResumeRequest::parse(&local_args(&["0", "--sources", TASK, DELIVERY])).unwrap();
+        let context = json!({"taskId":TASK, "changed":true, "cursor":7, "taskRevision":3,
+            "delegate":request.agent, "owner":request.agent});
+        let brief = json!({"brief":{"taskId":TASK,"id":TASK,"selected":{"id":TASK,"markdown":"Partner brief"}}});
+        let workbook = json!({"workbook":{"taskId":TASK,"id":DELIVERY,"selected":{"id":DELIVERY,"inputs":{}},
+            "sheet":"Pricing","totalCell":"B5","totalCents":108000}});
+        let mut changed = context.clone();
+        changed["taskRevision"] = json!(4);
+        for recheck in [
+            Ok(context.clone()),
+            Ok(changed),
+            Err("enrolled grant revoked"),
+        ] {
+            let expected_ok = recheck.as_ref() == Ok(&context);
+            let mut steps = [
+                Ok(context.clone()),
+                Ok(brief.clone()),
+                Ok(workbook.clone()),
+                recheck,
+            ]
+            .into_iter();
+            let mut actions = Vec::new();
+            let result = request.read(|body, _| {
+                actions.push(body);
+                steps.next().expect("unexpected Squad request")
+            });
+            assert_eq!(
+                actions,
+                [
+                    request.body(0),
+                    request.artifact_body("brief-read", TASK, TASK),
+                    request.artifact_body("workbook-read", TASK, DELIVERY),
+                    request.body(0),
+                ]
+            );
+            if expected_ok {
+                let result = result.unwrap();
+                assert_eq!(result["context"]["taskRevision"], 3);
+                assert_eq!(result["workbook"]["selected"]["id"], DELIVERY);
+                assert_eq!(result["workbook"]["totalCents"], 108000);
+            } else {
+                assert!(result.is_err());
+            }
+        }
     }
 
     #[test]

@@ -176,6 +176,7 @@ pub(super) struct Browser {
     manifest: Manifest,
     active: Mutex<Option<Attachment>>,
     calls: Mutex<HashSet<Uuid>>,
+    pending_read_origin: Mutex<Option<String>>,
     stopped: AtomicBool,
     serial: tokio::sync::Semaphore,
 }
@@ -226,6 +227,7 @@ impl Browser {
             manifest,
             active: Mutex::new(None),
             calls: Mutex::new(HashSet::new()),
+            pending_read_origin: Mutex::new(None),
             stopped: AtomicBool::new(false),
             serial: tokio::sync::Semaphore::new(1),
         }))
@@ -393,6 +395,17 @@ impl Browser {
         }
     }
 
+    fn check_pending_read(self: &Arc<Self>, grant: &GrantScope) -> bool {
+        let read_origin = lock(&self.pending_read_origin);
+        let allowed = read_origin.as_ref().is_none_or(|origin| {
+            grant.actions.contains(&Action::ReadText) && grant.allowed_origins.contains(origin)
+        });
+        if !allowed {
+            self.stop();
+        }
+        allowed
+    }
+
     fn monitor(
         self: &Arc<Self>,
         state: &Arc<AppState>,
@@ -419,7 +432,10 @@ impl Browser {
                         current(&state, consent) && browser.active() && now_ms() < expires
                     })
                     .await;
-                    let Ok((_, renewed)) = result else { break };
+                    let Ok((grant, renewed)) = result else { break };
+                    if !browser.check_pending_read(&grant) {
+                        break;
+                    }
                     expires = renewed;
                     refresh = Instant::now() + AUTHORITY_REFRESH;
                 }
@@ -453,13 +469,29 @@ async fn while_current<T>(
     }
 }
 
-struct Pending(Option<Arc<Browser>>);
+struct Pending<'a> {
+    browser: &'a Arc<Browser>,
+    close_on_drop: bool,
+}
 
-impl Drop for Pending {
-    fn drop(&mut self) {
-        if let Some(browser) = &self.0 {
-            browser.stop();
+impl<'a> Pending<'a> {
+    fn new(browser: &'a Arc<Browser>, request: &Request, attached: bool) -> Self {
+        if request.action == Action::ReadText {
+            lock(&browser.pending_read_origin).clone_from(&request.origin);
         }
+        Self {
+            browser,
+            close_on_drop: attached,
+        }
+    }
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if self.close_on_drop {
+            self.browser.stop();
+        }
+        *lock(&self.browser.pending_read_origin) = None;
     }
 }
 
@@ -492,14 +524,15 @@ pub(super) async fn exchange(
     let bridge = state.host_bridge.as_ref().ok_or_else(unavailable)?;
     let available = || browser.active() && current(&state, consent);
     let inspect = request.action == Action::Inspect;
-    let mut pending = Pending(attached.then(|| Arc::clone(browser)));
+    // Register reads before asking Host so an overlapping refresh can revoke them.
+    let mut pending = Pending::new(browser, &request, attached);
     let (grant, expires) = while_current(
         browser.grant(bridge, &request.scope, (!inspect).then_some(&request)),
         available,
     )
     .await
     .map_err(|_| unavailable())?;
-    pending.0 = Some(Arc::clone(browser));
+    pending.close_on_drop = true;
     if !attached {
         *lock(&browser.active) = Some(Attachment {
             scope: request.scope.clone(),
@@ -508,14 +541,14 @@ pub(super) async fn exchange(
         browser.monitor(&state, request.scope.clone(), consent, expires);
     }
     if inspect {
-        pending.0 = None;
+        pending.close_on_drop = false;
         return Ok(Json(
             json!({"version":1,"state":"active","browser_session_id":request.browser_session_id,
                               "expires_at_ms":expires,"allowed_origins":grant.allowed_origins,"actions":grant.actions}),
         ));
     }
     if !browser.reserve(request.request_id) {
-        pending.0 = None;
+        pending.close_on_drop = false;
         return Err(unavailable());
     }
     let origin = request.origin.as_deref().ok_or_else(unavailable)?;
@@ -530,7 +563,7 @@ pub(super) async fn exchange(
     )
     .await
     .map_err(|_| unavailable())?;
-    pending.0 = None;
+    pending.close_on_drop = false;
     Ok(Json(
         json!({"version":1,"state":"completed","browser_session_id":request.browser_session_id,
                   "request_id":request.request_id,"text":text}),
@@ -571,6 +604,17 @@ mod tests {
         }
     }
 
+    fn fixture_browser(request: &Request) -> Browser {
+        Browser {
+            manifest: manifest(request),
+            active: Mutex::new(None),
+            calls: Mutex::new(HashSet::new()),
+            pending_read_origin: Mutex::new(None),
+            stopped: AtomicBool::new(false),
+            serial: tokio::sync::Semaphore::new(1),
+        }
+    }
+
     #[test]
     fn fixture_refuses_another_generation_session_origin_or_path() {
         let mut request = request();
@@ -595,13 +639,7 @@ mod tests {
     #[test]
     fn lost_reply_cannot_reuse_the_operation() {
         let request = request();
-        let browser = Browser {
-            manifest: manifest(&request),
-            active: Mutex::new(None),
-            calls: Mutex::new(HashSet::new()),
-            stopped: AtomicBool::new(false),
-            serial: tokio::sync::Semaphore::new(1),
-        };
+        let browser = fixture_browser(&request);
         assert!(browser.reserve(request.request_id));
         assert!(!browser.reserve(request.request_id));
     }
@@ -615,16 +653,11 @@ mod tests {
             .unwrap();
         let consent = tasks::Consent::capture(&gate, session);
         assert!(consent.matches(&gate));
-        let browser = Browser {
-            manifest: manifest(&request),
-            active: Mutex::new(Some(Attachment {
-                scope: request.scope.clone(),
-                consent,
-            })),
-            calls: Mutex::new(HashSet::new()),
-            stopped: AtomicBool::new(false),
-            serial: tokio::sync::Semaphore::new(1),
-        };
+        let browser = fixture_browser(&request);
+        *lock(&browser.active) = Some(Attachment {
+            scope: request.scope.clone(),
+            consent,
+        });
         gate.pause();
         gate.control(Some(session), automation::Control::Start)
             .unwrap();
@@ -649,18 +682,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn host_revocation_during_pending_read_refuses_the_result() {
+        let mut request = request();
+        request.action = Action::ReadText;
+        request.path = None;
+        let origin = request.origin.clone().unwrap();
+        let other_origin = "https://other.test".to_owned();
+        for (origins, actions) in [
+            (vec![origin.clone()], vec![Action::Navigate]),
+            (vec![other_origin.clone()], vec![Action::ReadText]),
+        ] {
+            let mut browser = fixture_browser(&request);
+            browser.manifest.allowed_origins.push(other_origin.clone());
+            let browser = Arc::new(browser);
+            let _pending = Pending::new(&browser, &request, true);
+            let (started, in_flight) = tokio::sync::oneshot::channel();
+            let (reply, response) = tokio::sync::oneshot::channel();
+            let read = while_current(
+                async {
+                    started.send(()).unwrap();
+                    response.await.map_err(|_| ())
+                },
+                || browser.active(),
+            );
+            let refresh = async {
+                in_flight.await.unwrap();
+                assert!(browser.check_pending_read(&GrantScope {
+                    browser_session_id: request.browser_session_id,
+                    allowed_origins: vec![origin.clone()],
+                    actions: vec![Action::ReadText],
+                }));
+                assert!(!browser.check_pending_read(&GrantScope {
+                    browser_session_id: request.browser_session_id,
+                    allowed_origins: origins,
+                    actions,
+                }));
+                let _ = reply.send("late");
+            };
+            let (result, ()) = tokio::join!(read, refresh);
+            assert_eq!(result, Err(()));
+            assert!(!browser.active());
+        }
+    }
+
+    #[tokio::test]
     async fn dropping_an_uncertain_browser_call_stops_input_until_a_fresh_attachment() {
-        let request = request();
-        let browser = Arc::new(Browser {
-            manifest: manifest(&request),
-            active: Mutex::new(None),
-            calls: Mutex::new(HashSet::new()),
-            stopped: AtomicBool::new(false),
-            serial: tokio::sync::Semaphore::new(1),
-        });
+        let mut request = request();
+        request.action = Action::ReadText;
+        request.path = None;
+        let browser = Arc::new(fixture_browser(&request));
         assert!(browser.active());
-        drop(Pending(Some(Arc::clone(&browser))));
+        drop(Pending::new(&browser, &request, true));
         assert!(!browser.active());
+        assert!(lock(&browser.pending_read_origin).is_none());
         browser.stop();
         assert!(!browser.active());
     }

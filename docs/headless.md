@@ -136,3 +136,33 @@ capabilities or configure an authority, listener, machine signer or controller.
 
 The package also contains the separate [host health worker](host-health.md).
 It requires the enrolled host agreement check; installing Visor does not enable it.
+
+## Scoped worker browser
+
+On Linux, the worker can attach one prestarted disposable browser through the
+private companion socket. The launcher sets `HYPERMESH_BROWSER_SESSION_FILE`
+to its root-owned `session.json` and `HYPERMESH_HOST_BRIDGE_SOCKET` to the
+configured Host bridge. The browser socket must be `browser.sock` next to the
+manifest, private to the worker and served by its root-owned launcher.
+
+Use `POST /cloud-browser-task` with `scope`, `browser_session_id`,
+`request_id`, and `action`. The scope is the current delivered task binding
+with version, tenant, device, bot, assignment, session, project, task,
+delivery, grant and worker generation. The browser session, task and worker
+must match the launcher manifest and Host's current grant.
+
+- `inspect` returns the admitted origins and actions and the current deadline.
+- `navigate` requires an exact admitted `origin` and the fixture `path`
+  (`/` or `/redirect`). `read_text` takes the exact `origin` and returns up to
+  4 KiB of text from the admitted page.
+- `close` stops the selected browser and confirms teardown through the
+  launcher. A closed browser cannot be reattached. A new assignment uses a
+  fresh profile.
+
+Inspection and input require the selected local session's current consent and
+a live Host grant. The adapter closes the browser when local control pauses or the
+grant expires, changes, or becomes unavailable. Reusing an action request ID
+fails even if its reply was lost. Credentials remain with the launcher.
+
+The disposable sites and browser process belong to the
+[`visor-headless` Infra fixture](https://github.com/FyberLabs/infra/issues/3542).

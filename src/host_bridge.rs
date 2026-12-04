@@ -90,7 +90,12 @@ impl Bridge {
             if response.status() != StatusCode::OK {
                 return Err(());
             }
-            let raw = Limited::new(response.into_body(), if path == "/feedback-grant" { 4096 } else { WIRE_MAX })
+            let limit = match path {
+                "/feedback-grant" => 4096,
+                "/browser-grant" => 8192,
+                _ => WIRE_MAX,
+            };
+            let raw = Limited::new(response.into_body(), limit)
                 .collect()
                 .await
                 .map_err(|_| ())?
@@ -135,6 +140,20 @@ impl Bridge {
     pub async fn machine_context(&self) -> Result<Value, ()> {
         self.request("GET", "/machine-context", vec![]).await
     }
+    #[cfg(target_os = "linux")]
+    pub async fn browser_grant(&self, body: Value) -> Result<Value, ()> {
+        let raw = serde_json::to_vec(&body).map_err(|_| ())?;
+        if raw.len() > 2048 {
+            return Err(());
+        }
+        tokio::time::timeout(
+            Duration::from_secs(8),
+            self.request("POST", "/browser-grant", raw),
+        )
+        .await
+        .map_err(|_| ())?
+    }
+
     pub async fn coding_run(&self) -> Result<Value, ()> {
         self.request("POST", "/coding-run", b"{}".to_vec()).await
     }

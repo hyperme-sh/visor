@@ -55,6 +55,8 @@ mod acp_machine;
 mod coding_tasks;
 mod continue_tasks;
 #[cfg(target_os = "linux")]
+mod cloud_browser;
+#[cfg(target_os = "linux")]
 mod plugins;
 
 pub struct AppState {
@@ -63,6 +65,8 @@ pub struct AppState {
     managed_guest: Option<crate::companion_lease::Guest>,
     #[cfg(target_os = "linux")]
     cloud_workspace: Option<PathBuf>,
+    #[cfg(target_os = "linux")]
+    cloud_browser: Option<Arc<cloud_browser::Browser>>,
     managed_run: Mutex<Option<Uuid>>,
     prompts_stopped: AtomicBool,
     host_bridge: Option<crate::host_bridge::Bridge>,
@@ -203,6 +207,8 @@ impl AppState {
             managed_guest: None,
             #[cfg(target_os = "linux")]
             cloud_workspace: None,
+            #[cfg(target_os = "linux")]
+            cloud_browser: None,
             managed_run: Mutex::new(None),
             prompts_stopped: AtomicBool::new(false),
             host_bridge: None,
@@ -260,6 +266,11 @@ impl AppState {
     pub fn apply_host_bridge_env(&mut self) {
         self.host_bridge = std::env::var_os("HYPERMESH_HOST_BRIDGE_SOCKET")
             .and_then(|path| crate::host_bridge::Bridge::new(path.into()).ok());
+        #[cfg(target_os = "linux")]
+        {
+            self.cloud_browser = std::env::var_os("HYPERMESH_BROWSER_SESSION_FILE")
+                .and_then(|path| cloud_browser::Browser::open(std::path::Path::new(&path)).ok());
+        }
     }
 
     fn initialize_companions(&self) -> Result<(), ApiError> {
@@ -867,6 +878,11 @@ fn routes(state: Arc<AppState>, from_companion: bool) -> Router {
     let router = router.route("/terminal-task", post(terminal_tasks::exchange));
     #[cfg(target_os = "linux")]
     let router = router.route(crate::cloud_workspace::ROUTE, post(workspace_task));
+    #[cfg(target_os = "linux")]
+    let router = router.route(
+        cloud_browser::ROUTE,
+        post(cloud_browser::exchange).layer(axum::extract::DefaultBodyLimit::max(4096)),
+    );
     router
         .route("/capabilities", get(capabilities))
         .route("/host/capabilities", get(host::catalog))

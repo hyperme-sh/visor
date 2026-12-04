@@ -1,4 +1,4 @@
-FROM ubuntu:24.04 AS runtime
+FROM ubuntu:25.10 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates libstdc++6 openssh-server openssl procps python3 tar wget && \
     rm -rf /var/lib/apt/lists/* && rm -f /etc/ssh/ssh_host_*

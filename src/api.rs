@@ -1419,8 +1419,8 @@ pub async fn serve_until(
 }
 
 /// The first listener to finish or fail cancels the others. `close_all` then
-/// cancels injection, releases held input, and clears sessions. The remaining
-/// listeners have [`automation::SHUTDOWN_DEADLINE`] to return.
+/// cancels injection, releases held input, and clears sessions. Listeners and
+/// browser teardown share [`automation::SHUTDOWN_DEADLINE`].
 async fn when_first_stops(
     state: &AppState,
     jobs: Vec<tokio::task::JoinHandle<std::io::Result<()>>>,
@@ -1429,13 +1429,19 @@ async fn when_first_stops(
     let (first, rest) = wait_first(jobs).await;
     let _ = cancel.send(true);
     state.close_all();
-    if rest.is_empty() {
-        return first;
-    }
-    let outcome = wait_bounded(automation::SHUTDOWN_DEADLINE, async move {
+    let remaining_listeners = async move {
         for job in rest {
             let _ = job.await;
         }
+    };
+    let browser_teardown = async {
+        #[cfg(target_os = "linux")]
+        if let Some(browser) = &state.cloud_browser {
+            let _ = browser.close().await;
+        }
+    };
+    let outcome = wait_bounded(automation::SHUTDOWN_DEADLINE, async {
+        tokio::join!(remaining_listeners, browser_teardown);
     })
     .await;
     match outcome {

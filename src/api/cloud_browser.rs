@@ -372,7 +372,7 @@ impl Browser {
         Ok(reply.text)
     }
 
-    async fn close(&self) -> Result<(), ()> {
+    pub(super) async fn close(&self) -> Result<(), ()> {
         self.stopped.store(true, Ordering::SeqCst);
         self.backend(
             Action::Close,

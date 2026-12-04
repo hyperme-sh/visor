@@ -89,9 +89,16 @@ def runner_refusal(platform, env):
         config = json.loads(settings.read_text(encoding='utf-8-sig'))
     except (OSError, RuntimeError, ValueError):
         return 'could not read runner settings'
-    if not isinstance(config, dict) or config.get('ephemeral') is not True:
+    if not isinstance(config, dict):
+        return 'expected runner settings to be a JSON object'
+    # GitHub's runner matches settings names case-insensitively. The server's
+    # JIT settings and the locally written settings can use different casing.
+    fields = {name.casefold(): value for name, value in config.items()}
+    if len(fields) != len(config):
+        return 'runner settings contain conflicting fields'
+    if fields.get('ephemeral') is not True:
         return 'runner settings did not declare a one-job registration'
-    if config.get('agentName') != runner_name or config.get('workFolder') != '_work':
+    if fields.get('agentname') != runner_name or fields.get('workfolder') != '_work':
         return 'runner settings did not match the job runner'
     return None
 
@@ -143,6 +150,13 @@ class RunnerContracts(unittest.TestCase):
         self.assertIsNone(runner_refusal('darwin', {
             'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted',
         }))
+
+    def test_reads_server_settings_casing_without_accepting_conflicts(self):
+        server_config = {name[0].upper() + name[1:]: value for name, value in self.config.items()}
+        self.settings.write_text(json.dumps(server_config), encoding='utf-8')
+        self.assertIsNone(runner_refusal('darwin', self.env))
+        self.settings.write_text(json.dumps(dict(server_config, ephemeral=False)), encoding='utf-8')
+        self.assertIsNotNone(runner_refusal('darwin', self.env))
 
     def test_rejects_other_workflows_and_standing_runner(self):
         for name, value in {

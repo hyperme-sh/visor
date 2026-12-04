@@ -2271,8 +2271,8 @@ scenario_uinput_channel() {
 # Redirect at the external command, after the background shell is established.
 # Bash may close function-scoped descriptors or replace background stdin.
 observe_type_interrupt() {
-  python3 "$root/ci/display/interrupt-type.py" "$1" "$2" 1 0 "$3" "$4" "$5" \
-    <&"$UINPUT_OUT" >&"$UINPUT_IN"
+  python3 "$root/ci/display/interrupt-type.py" "$1" "$2" \
+    <&"$UINPUT_OUT" >&"$UINPUT_IN" 3<"$DISPLAY_LOG_DIR" 4<"$PROC" 5<"$REQ_DIR"
 }
 
 scenario_uinput_key_pauses_type() {
@@ -2283,6 +2283,11 @@ scenario_uinput_key_pauses_type() {
 import json
 print(json.dumps({"text": "q" * 2000}))
 PY
+  local directory
+  for directory in "$DISPLAY_LOG_DIR" "$PROC" "$REQ_DIR"; do
+    [[ -d $directory && ! -L $directory && -O $directory ]] || die "observer needs a harness-owned directory"
+    chmod_inside go-w "$directory"
+  done
   local attempt code n
   for attempt in 1 2 3; do
     ensure_running
@@ -2291,11 +2296,10 @@ PY
     sleep 0.5
     xev_mark
     local ready="$REQ_DIR/type-observer-$attempt.ready"
-    local evidence="$REQ_DIR/type-observer-$attempt.json"
-    allow_write "$ready" "$evidence" "$PROC/uinput.cmd.lock"
-    rm -f "$ready"
-    spawn_request observe_type_interrupt "$XEV_LOG" "$XEV_AT" \
-      "$PROC/uinput.cmd.lock" "$ready" "$evidence"
+    local report="$REQ_DIR/type-observer-$attempt.json"
+    allow_write "$PROC/uinput.cmd.lock"
+    remove_inside "$ready" "$report"
+    spawn_request observe_type_interrupt "$XEV_AT" "$attempt"
     local observer_pid=$SPAWN_PID
     local spins=0
     until [[ -f $ready ]]; do
@@ -2308,7 +2312,7 @@ PY
     wait "$curl_pid" || true
     local observer_ok=0
     wait "$observer_pid" && observer_ok=1
-    cat "$evidence"
+    cat "$report"
     code=$(cat "$REQ_DIR/type.code")
     n=$(sent_after keystrokes)
     echo "attempt $attempt status $code sent ${n:-none}"

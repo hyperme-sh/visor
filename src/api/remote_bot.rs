@@ -630,7 +630,6 @@ async fn poll(
 #[cfg(test)]
 mod tests {
     use super::*;
-use crate::squad_reporter::{self, Artifact, ArtifactResult};
 
     #[cfg(unix)]
     #[tokio::test]

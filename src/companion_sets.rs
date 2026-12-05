@@ -296,7 +296,7 @@ pub fn write_guest(directory: &Path, scope: Scope, instructions: &str) -> Result
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+            file.set_permissions(std::fs::Permissions::from_mode(0o644))?; // NOSONAR: parent journal dir is 0700; guest reads through the ro bind
         }
         drop(file);
         storage::replace(&path, &directory.join("profile.json"))

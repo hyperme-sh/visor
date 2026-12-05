@@ -61,6 +61,11 @@ private identity store. The provider writes only the short-lived bearer to
 stdout. The desktop uses it once for the forum resolver, opens the returned
 forum URL using your browser's login, and never gives the browser the bearer.
 
+If this session has a Squad task link in `companion.toml`, the nest opens
+that task and its selected revisions after the resolver confirms the current
+set. The link must match the resolved Squad and site. Without a task link,
+the nest opens the Squad overview.
+
 The resolver sends the configured set for the current native session and
 includes a registered Linux guest only while its exact allocation is active.
 Update the registration and set generation when replacing a companion or

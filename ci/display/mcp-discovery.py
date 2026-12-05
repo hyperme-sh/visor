@@ -15,9 +15,26 @@ import sys
 import tempfile
 import time
 
+# Fixture files live in VISOR_FIXTURE_DIR and are selected by these fixed names only.
+FIXTURE_FILES = {name: name for name in (
+    "events", "server-events", "secondary-events", "window-1", "window-2",
+    "user-winner", "selected-winner", "ambient-unselected", "user-disabled",
+    "selected-shadowed", "selected-enabled-shadowed", "selected-excluded")}
 
-def server(marker):
-    with open(marker, "a") as audit:
+
+def fixture_file(name):
+    mapped = FIXTURE_FILES.get(name)
+    if mapped is None:
+        raise SystemExit("unknown fixture file")
+    root = Path(os.environ["VISOR_FIXTURE_DIR"]).resolve()
+    path = (root / mapped).resolve()
+    if not path.is_relative_to(root):
+        raise SystemExit("fixture path escaped VISOR_FIXTURE_DIR")
+    return path
+
+
+def server(name):
+    with open(fixture_file(name), "a") as audit:
         audit.write(f"start {os.getpid()}\n")
         audit.flush()
         for line in sys.stdin:
@@ -93,7 +110,8 @@ def main(runtime, config, scratch):
 
     def start_window(directory, number):
         ready = directory / f"window-{number}"
-        process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--window", str(ready)])
+        env = dict(os.environ, VISOR_FIXTURE_DIR=str(directory))
+        process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--window", ready.name], env=env)
         windows.append(process)
         until(lambda: ready.exists() and ready.read_text().strip(), "fixture window not ready")
         assert process.poll() is None
@@ -139,8 +157,9 @@ def main(runtime, config, scratch):
             secondary_marker = directory / "secondary-events"
             def definition(events):
                 return {"command": sys.executable,
-                    "args": [str(Path(__file__).resolve()), "--server", str(events)],
-                    "env": {"PRIVATE_TEST_VALUE": "MCP_DISCOVERY_PRIVATE_SENTINEL"}}
+                    "args": [str(Path(__file__).resolve()), "--server", events.name],
+                    "env": {"PRIVATE_TEST_VALUE": "MCP_DISCOVERY_PRIVATE_SENTINEL",
+                            "VISOR_FIXTURE_DIR": str(directory)}}
             source.write_text(json.dumps({"mcpServers": {
                 "fixture": definition(marker), "fixture_second": definition(secondary_marker)}}))
             # Isolated harness configuration only; restore it in finally.
@@ -294,7 +313,7 @@ if __name__ == "__main__":
         root.update()
         window = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name",
             "^Visor MCP discovery acceptance$"], text=True).splitlines()[0]
-        Path(sys.argv[2]).write_text(window)
+        fixture_file(sys.argv[2]).write_text(window)
         root.mainloop()
     else:
         main(*(Path(arg) for arg in sys.argv[1:4]))

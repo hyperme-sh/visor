@@ -9,10 +9,13 @@ its own HTTP/1.1 connection on the companion Unix socket.
 A closed stdin is the same as quit.
 """
 
+import os
 import socket
 import sys
 
 ACTIONS = {"start", "pause", "resume", "stop"}
+# The harness runtime directory holds exactly these two sockets.
+SOCKET_NAMES = {"companion.sock": "companion.sock", "control.sock": "control.sock"}
 
 
 def post(path, action):
@@ -27,7 +30,7 @@ def post(path, action):
     stream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     stream.settimeout(2)
     try:
-        stream.connect(path)
+        stream.connect(os.path.join(os.environ["HYPERMESH_RUNTIME_DIR"], SOCKET_NAMES[os.path.basename(path)]))
         stream.sendall(request.encode())
         data = b""
         while True:
@@ -62,13 +65,13 @@ def main():
     while True:
         raw = sys.stdin.readline()
         if raw == "":
-            return 0
+            break
         action = raw.strip()
         if not action:
             continue
         if action == "quit":
             emit("ok")
-            return 0
+            break
         if action not in ACTIONS:
             emit("err unknown")
             continue
@@ -81,7 +84,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        main()
     except OSError as err:
         print("socket helper: %s" % err, file=sys.stderr)
         sys.exit(1)

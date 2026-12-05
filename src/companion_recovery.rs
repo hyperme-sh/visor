@@ -1,4 +1,5 @@
 //! Write-ahead ownership records for private companion desktops.
+//! The journal directory stays mode 0700; generation dirs and lease/profile files are world-readable so the uid-1000 guest can read them through the read-only /run/manager bind.
 //! Recovery stops old desktops before any replacement is admitted. It never
 //! restores a running permit or silently attaches a retained home to a new bot.
 use crate::companion_manager::{Allocation, Error, Kind, Resources, Scope, MAX_COMPANIONS};

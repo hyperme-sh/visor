@@ -6,7 +6,7 @@ resolver = "2"
 name = "hypermesh-visor"
 version = "0.3.1"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "Linux desktop visor for Hypermesh"
 publish = false
 
@@ -51,9 +51,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sentry-core = { version = "=0.42.0", default-features = false, features = ["client"] }
 sha2 = "0.10"
-time = { version = "0.3.44", features = ["formatting"] }
+time = { version = "0.3.47", features = ["formatting"] }
 tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "net", "process", "signal", "sync", "time"] }
 tokio-stream = "0.1"
+toml = "0.8"
 tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"], optional = true }
 webpki-roots = { version = "0.26", optional = true }
 tower = { version = "0.5", features = ["util"] }
@@ -67,14 +68,10 @@ jsonschema = { version = "0.58.6", default-features = false }
 http = "1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-toml = "0.8"
 
 [target.'cfg(unix)'.dependencies]
 x11rb = { version = "0.13", features = ["xtest"], optional = true }
 zbus = { version = "4.4", optional = true }
-
-[target.'cfg(any(target_os = "macos", windows))'.dependencies]
-toml = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }

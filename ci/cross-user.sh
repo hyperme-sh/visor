@@ -269,7 +269,9 @@ if [[ "$token_mode" != "600" || ${#token} -ne 64 ]]; then
   exit 1
 fi
 
-base="http://${addr}"
+# start_visor binds 127.0.0.1 only (--listen 127.0.0.1:0); keep the loopback host explicit.
+[[ $addr == 127.0.0.1:* ]] || { echo "unexpected listen address: $addr" >&2; exit 1; }
+base="http://127.0.0.1:${addr##*:}"
 for route in "${routes[@]}"; do
   method=${route%% *}
   path=${route#* }

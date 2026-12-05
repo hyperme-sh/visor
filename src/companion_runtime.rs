@@ -48,7 +48,7 @@ fn write_lease(control: &Control) -> Result<(), Error> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+            file.set_permissions(std::fs::Permissions::from_mode(0o644))?; // NOSONAR: parent journal dir is 0700; guest reads through the ro bind
         }
         std::fs::rename(&temp, control.path.join("lease.json"))
     })();
@@ -90,7 +90,7 @@ impl Backend for DesktopBackend {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)) // NOSONAR: parent journal dir is 0700; guest reads through the ro bind
                 .map_err(|_| Error::Backend)?;
         }
         let control = Control {

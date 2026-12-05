@@ -8,7 +8,15 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
+# run.sh passes either the installed package binary or the checkout's debug build.
+COMPANIONS = (Path("/usr/bin/hypermesh-companion"),
+              Path(__file__).resolve().parents[2] / "target/debug/hypermesh-companion")
+requested = os.path.realpath(sys.argv[1])
+executable = next((str(known) for known in COMPANIONS if os.path.realpath(known) == requested), None)
+if executable is None or not os.access(executable, os.X_OK):
+    raise SystemExit("companion binary must be the installed package or the checkout debug build")
 mode = sys.argv[2] if len(sys.argv) > 2 else "profiles"
 title = {"profiles": "MCP profiles", "servers": "MCP servers", "trust": "MCP trust", "status": "MCP status", "connections": "MCP connections"}[mode]
 option = {"profiles": "--mcp-profiles", "servers": "--mcp-servers", "trust": "--mcp-trust-gui", "status": "--mcp-status", "connections": "--mcp-connections"}[mode]
@@ -65,7 +73,7 @@ with tempfile.TemporaryDirectory(prefix="visor-profile-gui-") as runtime:
     server = threading.Thread(target=serve)
     server.start()
     env = dict(os.environ, HYPERMESH_RUNTIME_DIR=runtime, GDK_BACKEND="x11", GSK_RENDERER="cairo")
-    process = subprocess.Popen([sys.argv[1], option], env=env)
+    process = subprocess.Popen([executable, option], env=env)
     try:
         deadline = time.monotonic() + 15
         window = None

@@ -150,7 +150,10 @@ artifact and revision IDs in `previewBase`. Use these as the draft's
 `artifactId` and `base`.
 
 The workbook includes the selected revision and the quote in cents from
-Pricing B5. A refused or mismatched source stops the read before any output.
+Pricing B5. After reading the revisions, Visor rechecks the same Plane
+delivery at the saved cursor using the enrolled agent session. If the
+delivery or grant changed while the sources were loading, request the current
+handoff before continuing. A refused or mismatched read returns no checkpoint.
 
 ### Submit a Squad artifact from a completed delivery
 
@@ -171,6 +174,32 @@ connection fails before the result arrives, submit the identical draft with
 the same IDs and Plane task. To change the draft after it is accepted, use
 the next authorized proposal.
 
+### Resume and publish on a locally assigned Squad task
+
+The Squad owner opts the enrolled agent into artifact drafts and assigns the
+task directly. Run
+`hypermesh-visor squad-resume --local HTTPS_ORIGIN FORUM SQUAD_TASK_ID AGENT [CURSOR]`
+with the short-lived s3r.ch agent bearer on stdin. Visor checks the current
+direct assignment and returns the task's `taskRevision`. Pass the saved
+cursor on the next read to get a compact reply if the project cursor is unchanged.
+
+For exact handoff sources, pass `0 --sources BRIEF_REVISION WORKBOOK_REVISION`
+after the agent key. Optionally append `--preview-base PREVIEW_REVISION`.
+Visor rechecks the direct assignment after reading the requested revisions.
+
+On Unix, start the [s3r.ch local reporter](https://github.com/FyberLabs/s3r.ch/blob/master/docs/squad-agent-client.md#local-artifact-drafts)
+with the agent's private identity file and an owner-only state directory.
+Run `hypermesh-visor squad-publish --local /absolute/state/reporter.sock` and
+pass one JSON object on stdin with `version: 1`, the current `taskRevision`,
+and `artifact` containing its `kind` and unsigned `draft`. Visor verifies the
+reporter belongs to the current Unix user. The reporter holds the SEA key,
+obtains the enrolled agent session, and sends the signed draft to Squad.
+
+The command returns the task, artifact and revision IDs after the reporter
+confirms all three. After an interrupted reply, send the same draft and
+task revision. Squad checks the current assignment and grant on every
+submission, including retries.
+
 ### Squad MCP adapter contract
 
 The [existing Squad adapter](https://github.com/FyberLabs/s3r.ch/blob/master/docs/squad-agent-client.md)
@@ -184,5 +213,6 @@ unconfirmed tool call. Keep credentials out of tool arguments and results.
 
 Visor's package CI runs two synthetic partner drafts through the packaged
 Conductor with a scripted model provider and checks their publication
-contract through the packaged CLI. The shared CI registration and enrolled
+contract through the packaged CLI. The scripted provider answers only
+fixture recipe models and never echoes request data. The shared CI registration and enrolled
 worker fixtures are tracked in [Infra #3543](https://github.com/FyberLabs/infra/issues/3543).

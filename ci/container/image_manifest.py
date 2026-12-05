@@ -1,9 +1,22 @@
 """Validate a native container build before recording its downloadable archive."""
 import hashlib
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
+
+WORK_ROOTS = (os.environ.get("RUNNER_TEMP"), tempfile.gettempdir(), os.getcwd())
+
+
+def confined(value, *roots):
+    """Resolve a CLI path and require it to sit under one of the allowed roots."""
+    path = os.path.realpath(value)
+    for root in roots:
+        if root and os.path.commonpath([path, os.path.realpath(root)]) == os.path.realpath(root):
+            return path
+    raise ValueError("path is outside the allowed directories")
 
 
 def validate(image, architecture, revision):
@@ -32,6 +45,8 @@ def validate(image, architecture, revision):
 
 def main():
     inspect_path, archive_path, architecture, revision, output = sys.argv[1:]
+    inspect_path, archive_path, output = (
+        confined(path, *WORK_ROOTS) for path in (inspect_path, archive_path, output))
     images = json.loads(Path(inspect_path).read_text())
     if not isinstance(images, list) or len(images) != 1:
         raise ValueError("expected exactly one image")

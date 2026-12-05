@@ -1,5 +1,6 @@
 //! Opt-in outbound bot polling. Remote control never grants native consent.
 use super::*;
+use crate::squad_reporter::{self, Artifact, ArtifactResult};
 use serde_json::{json, Value};
 use std::io::Read;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -302,58 +303,6 @@ fn local_report_consent(saved: &Value, report: &Value) -> Option<tasks::Consent>
     })
 }
 
-const REPORT_FRAME_BYTES: u64 = 65_536;
-
-#[cfg(unix)]
-async fn forum_exchange(path: &std::path::Path, mut body: Vec<u8>) -> std::io::Result<Vec<u8>> {
-    use std::os::unix::fs::{FileTypeExt, MetadataExt};
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-
-    let checked = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let parent = checked
-            .parent()
-            .ok_or_else(|| std::io::Error::other("forum reporter directory unavailable"))?;
-        let directory = std::fs::symlink_metadata(parent)?;
-        let socket = std::fs::symlink_metadata(&checked)?;
-        let owner = unsafe { libc::geteuid() };
-        if !directory.is_dir()
-            || directory.uid() != owner
-            || directory.mode() & 0o077 != 0
-            || !socket.file_type().is_socket()
-            || socket.uid() != owner
-        {
-            return Err(std::io::Error::other(
-                "private forum reporter socket required",
-            ));
-        }
-        Ok(())
-    })
-    .await
-    .map_err(std::io::Error::other)??;
-    let mut stream = tokio::net::UnixStream::connect(path).await?;
-    if !crate::companion_sock::peer_is_current_user(&stream) {
-        return Err(std::io::Error::other(
-            "private forum reporter peer required",
-        ));
-    }
-    body.push(b'\n');
-    stream.write_all(&body).await?;
-    let mut reply = Vec::new();
-    BufReader::new(stream.take(1024))
-        .read_until(b'\n', &mut reply)
-        .await?;
-    if reply.last() != Some(&b'\n') {
-        return Err(std::io::Error::other("invalid forum reporter reply"));
-    }
-    Ok(reply)
-}
-
-#[cfg(not(unix))]
-async fn forum_exchange(_path: &std::path::Path, _body: Vec<u8>) -> std::io::Result<Vec<u8>> {
-    Err(std::io::Error::other("forum reporter socket unavailable"))
-}
-
 async fn exchange_while_consented(
     path: &std::path::Path,
     body: Vec<u8>,
@@ -366,7 +315,7 @@ async fn exchange_while_consented(
         if !permit.matches(&lock(&state.automation)) {
             return Err(ApiError::forbidden("Delivery consent is no longer current"));
         }
-        forum_exchange(path, body)
+        squad_reporter::exchange(path, body)
             .await
             .map_err(|_| ApiError::unavailable("Forum reporter unavailable"))
     });
@@ -403,48 +352,6 @@ pub(super) struct PublishRequest {
     artifact: Artifact,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Artifact {
-    kind: ArtifactKind,
-    draft: Value,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum ArtifactKind {
-    Brief,
-    Workbook,
-    Preview,
-}
-
-#[derive(Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ArtifactResult {
-    version: u32,
-    task_id: Uuid,
-    artifact_id: Uuid,
-    revision_id: Uuid,
-}
-
-impl ArtifactResult {
-    fn expected(draft: &Value) -> Result<Self, ApiError> {
-        let id = |name: &str| {
-            draft[name]
-                .as_str()
-                .and_then(|s| Uuid::parse_str(s).ok())
-                .filter(|id| !id.is_nil())
-                .ok_or_else(|| ApiError::bad("Artifact requires task, artifact and revision IDs"))
-        };
-        Ok(Self {
-            version: 1,
-            task_id: id("taskId")?,
-            artifact_id: id("artifactId")?,
-            revision_id: id("revisionId")?,
-        })
-    }
-}
-
 pub(super) async fn publish(
     State(state): State<Arc<AppState>>,
     Json(body): Json<PublishRequest>,
@@ -454,20 +361,20 @@ pub(super) async fn publish(
         .cloned()
         .filter(|scope| scope.deadline > Instant::now())
         .ok_or_else(|| ApiError::forbidden("Current completed Squad delivery required"))?;
-    let expected = ArtifactResult::expected(&body.artifact.draft)?;
+    let expected = ArtifactResult::from_draft(&body.artifact.draft)
+        .ok_or_else(|| ApiError::bad("Artifact requires task, artifact and revision IDs"))?;
     let frame = serde_json::to_vec(&json!({
         "version": 1, "report": scope.report, "artifact": body.artifact,
     }))
     .map_err(|_| ApiError::bad("Invalid Squad artifact"))?;
-    if frame.len() as u64 >= REPORT_FRAME_BYTES {
+    if frame.len() >= squad_reporter::FRAME_BYTES {
         return Err(ApiError::bad("Squad artifact exceeds reporter frame limit"));
     }
     let deadline = scope.deadline.min(Instant::now() + Duration::from_secs(10));
     let reply =
         exchange_while_consented(&scope.socket, frame, deadline, &state, scope.permit).await?;
-    let publication = serde_json::from_slice::<ArtifactResult>(&reply)
-        .ok()
-        .filter(|result| result == &expected)
+    let publication = expected
+        .matching_reply(&reply)
         .ok_or_else(|| ApiError::conflict("Forum reporter refused the artifact"))?;
     Ok(Json(publication))
 }
@@ -783,7 +690,14 @@ mod tests {
             .body(Body::from(json!({"planeTaskId":plane, "artifact":artifact}).to_string()))
             .unwrap();
         let publisher = tokio::spawn({
-            let drafts = [body.clone(), body.clone(), body.clone(), workbook.clone(), preview.clone()];
+            let drafts = [
+                body.clone(),
+                body.clone(),
+                body.clone(),
+                body.clone(),
+                workbook.clone(),
+                preview.clone(),
+            ];
             async move {
                 for (attempt, body) in drafts.into_iter().enumerate() {
                     let (stream, _) = reporter.accept().await.unwrap();
@@ -796,10 +710,14 @@ mod tests {
                             "version": 1, "report": report, "artifact": body,
                         })
                     );
+                    if attempt == 0 {
+                        // The reporter received the full draft, but its reply was lost.
+                        continue;
+                    }
                     let draft = &body["draft"];
                     let mut response = json!({"version":1,"taskId":draft["taskId"],
                         "artifactId":draft["artifactId"],"revisionId":draft["revisionId"]});
-                    if attempt == 2 {
+                    if attempt == 3 {
                         response["revisionId"] = json!(Uuid::new_v4());
                     }
                     stream
@@ -817,6 +735,8 @@ mod tests {
             publish(State(state.clone()), request(Uuid::new_v4())).await,
             Err(error) if error.status == StatusCode::FORBIDDEN,
         ));
+        let lost = control_router(state.clone()).oneshot(http_request(&body)).await.unwrap();
+        assert_eq!(lost.status(), StatusCode::SERVICE_UNAVAILABLE);
         let response = control_router(state.clone()).oneshot(http_request(&body)).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let reply = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
@@ -1050,8 +970,19 @@ mod tests {
     }
     #[test]
     fn session_binding_can_change_after_startup_without_changing_bot_identity() {
-        use std::os::unix::fs::PermissionsExt;
-        let path = std::env::temp_dir().join(format!("visor-bot-rebind-{}", Uuid::new_v4()));
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        let directory = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("visor-bot-rebind-{}", Uuid::new_v4()));
+        std::fs::DirBuilder::new().mode(0o700).create(&directory).unwrap();
+        let path = directory.join("bot.json");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap();
         let settings = Settings {
             origin: "https://example.test".into(),
             tenant_id: Uuid::new_v4(),
@@ -1064,7 +995,6 @@ mod tests {
         };
         let mut updated = serde_json::to_value(&settings).unwrap();
         std::fs::write(&path, updated.to_string()).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         let client = Client {
             settings,
             config_path: path.clone(),
@@ -1080,6 +1010,6 @@ mod tests {
         updated["bot_id"] = json!(Uuid::new_v4());
         std::fs::write(&path, updated.to_string()).unwrap();
         assert!(client.bound_session().is_err());
-        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

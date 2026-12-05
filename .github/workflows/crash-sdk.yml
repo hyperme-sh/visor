@@ -19,7 +19,9 @@ jobs:
     runs-on: ${{ matrix.os == 'macos-latest' && github.event.repository.private && fromJSON('["self-hosted","macOS","ARM64","macmini-apple"]') || matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
       - name: Set up macOS CMake
         if: runner.os == 'macOS'
         shell: bash

@@ -22,22 +22,36 @@ public class MainActivity extends BridgeActivity {
 
         // Capacitor 8 loads its built-ins before these replacements, then loads
         // the first page. Remove the unused interfaces before any app script runs.
-        bridgeBuilder.addPluginInstance(new DisabledCapacitorCookies());
-        bridgeBuilder.addPluginInstance(new DisabledCapacitorHttp());
+        bridgeBuilder.addPluginInstance(new DisabledCapacitorCookies(webView));
+        bridgeBuilder.addPluginInstance(new DisabledCapacitorHttp(webView));
         super.load();
     }
 
+    private abstract static class DisabledWebPlugin extends Plugin {
+        private final WebView webView;
+        private final String interfaceName;
+
+        DisabledWebPlugin(WebView webView, String interfaceName) {
+            this.webView = webView;
+            this.interfaceName = interfaceName;
+        }
+
+        @Override public final void load() {
+            webView.removeJavascriptInterface(interfaceName);
+        }
+    }
+
     @CapacitorPlugin(name = "CapacitorCookies")
-    private static final class DisabledCapacitorCookies extends Plugin {
-        @Override public void load() {
-            getBridge().getWebView().removeJavascriptInterface("CapacitorCookiesAndroidInterface");
+    private static final class DisabledCapacitorCookies extends DisabledWebPlugin {
+        DisabledCapacitorCookies(WebView webView) {
+            super(webView, "CapacitorCookiesAndroidInterface");
         }
     }
 
     @CapacitorPlugin(name = "CapacitorHttp")
-    private static final class DisabledCapacitorHttp extends Plugin {
-        @Override public void load() {
-            getBridge().getWebView().removeJavascriptInterface("CapacitorHttpAndroidInterface");
+    private static final class DisabledCapacitorHttp extends DisabledWebPlugin {
+        DisabledCapacitorHttp(WebView webView) {
+            super(webView, "CapacitorHttpAndroidInterface");
         }
     }
 }

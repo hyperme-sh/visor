@@ -66,11 +66,13 @@ it('removes the unused Android plugin interfaces before Capacitor loads the firs
   const activity = readFileSync(new URL(
     '../android/app/src/main/java/sh/hyperme/visor/mobile/MainActivity.java', import.meta.url,
   ), 'utf8');
-  const beforeBridge = activity.split('super.load();', 1)[0];
+  const [, beforeBridge] = activity.split('settings.setAllowContentAccess(false);', 2);
+  const pluginSetup = beforeBridge?.split('super.load();', 1)[0];
+  expect(activity).toContain('webView.removeJavascriptInterface(interfaceName);');
   for (const plugin of ['CapacitorCookies', 'CapacitorHttp']) {
-    expect(beforeBridge).toContain(`bridgeBuilder.addPluginInstance(new Disabled${plugin}());`);
+    expect(pluginSetup).toContain(`bridgeBuilder.addPluginInstance(new Disabled${plugin}(webView));`);
     expect(activity).toContain(`@CapacitorPlugin(name = "${plugin}")`);
-    expect(activity).toContain(`removeJavascriptInterface("${plugin}AndroidInterface");`);
+    expect(activity).toContain(`super(webView, "${plugin}AndroidInterface");`);
     expect(config.plugins?.[plugin]?.enabled).toBe(false);
   }
 

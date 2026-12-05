@@ -4,7 +4,7 @@ ARG CLOUD_BASE=debian:trixie-slim
 FROM golang:1.27.4-alpine AS conductor
 RUN apk add --no-cache curl
 WORKDIR /source
-RUN curl --fail --silent --show-error --location https://codeload.github.com/hyperme-sh/conductor/tar.gz/72cd70d2c8e9e518c6c4e1319292791a73913b0e -o source.tar.gz && \
+RUN curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location https://codeload.github.com/hyperme-sh/conductor/tar.gz/72cd70d2c8e9e518c6c4e1319292791a73913b0e -o source.tar.gz && \
     echo '9ad4e35acbc4108b6f99ae47c6bf9af433c463485d7c35502b39ed873a3da4ef  source.tar.gz' | sha256sum -c - && \
     tar xzf source.tar.gz --strip-components=1 && \
     CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -o /conductor ./cmd/conductor && \

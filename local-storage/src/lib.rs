@@ -121,6 +121,33 @@ mod tests {
         assert!(open(&path, Open::Read { private: true }).is_err());
         assert!(open(&link, Open::Lock).is_err());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_opens_refuse_symlinked_and_shared_parent_directories() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = Temp::new();
+        let actual = dir.0.join("actual");
+        create_dir(&actual).unwrap();
+        drop(open(&actual.join("existing"), Open::New).unwrap());
+
+        let alias = dir.0.join("alias");
+        symlink(&actual, &alias).unwrap();
+        assert!(open(&alias.join("existing"), Open::Read { private: true }).is_err());
+        assert!(open(&alias.join("new"), Open::New).is_err());
+        assert!(check_dir(&alias.join(".")).is_err());
+        assert!(open(&actual.join("existing/."), Open::Read { private: true }).is_err());
+        assert!(!actual.join("new").exists());
+
+        fs::set_permissions(&actual, fs::Permissions::from_mode(0o770)).unwrap();
+        assert!(open(&actual.join("existing"), Open::Read { private: true }).is_err());
+        assert!(open(&actual.join("new"), Open::Lock).is_err());
+        assert!(!actual.join("new").exists());
+
+        fs::set_permissions(&actual, fs::Permissions::from_mode(0o1777)).unwrap();
+        assert!(open(&actual.join("existing"), Open::Read { private: true }).is_ok());
+    }
+
     #[cfg(unix)]
     #[test]
     fn public_and_symlink_paths_are_refused() {

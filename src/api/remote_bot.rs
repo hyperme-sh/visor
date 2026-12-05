@@ -970,8 +970,19 @@ mod tests {
     }
     #[test]
     fn session_binding_can_change_after_startup_without_changing_bot_identity() {
-        use std::os::unix::fs::PermissionsExt;
-        let path = std::env::temp_dir().join(format!("visor-bot-rebind-{}", Uuid::new_v4()));
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        let directory = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("visor-bot-rebind-{}", Uuid::new_v4()));
+        std::fs::DirBuilder::new().mode(0o700).create(&directory).unwrap();
+        let path = directory.join("bot.json");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap();
         let settings = Settings {
             origin: "https://example.test".into(),
             tenant_id: Uuid::new_v4(),
@@ -984,7 +995,6 @@ mod tests {
         };
         let mut updated = serde_json::to_value(&settings).unwrap();
         std::fs::write(&path, updated.to_string()).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         let client = Client {
             settings,
             config_path: path.clone(),
@@ -1000,6 +1010,6 @@ mod tests {
         updated["bot_id"] = json!(Uuid::new_v4());
         std::fs::write(&path, updated.to_string()).unwrap();
         assert!(client.bound_session().is_err());
-        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

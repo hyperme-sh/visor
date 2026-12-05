@@ -1,5 +1,6 @@
 """Pause a real drag after observing Button1 down, without shell startup latency."""
 import json
+import os
 import re
 import socket
 import sys
@@ -11,11 +12,14 @@ control, companion, session, to_x, to_y = sys.argv[1:]
 x = display.Display()
 root = x.screen().root
 
+# The harness runtime directory holds exactly these two sockets.
+SOCKET_NAMES = {"companion.sock": "companion.sock", "control.sock": "control.sock"}
+
 
 def connect(path):
     stream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     stream.settimeout(5)
-    stream.connect(path)
+    stream.connect(os.path.join(os.environ["HYPERMESH_RUNTIME_DIR"], SOCKET_NAMES[os.path.basename(path)]))
     return stream
 
 

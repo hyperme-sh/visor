@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { nativeConfig } from '../native-config';
 const valid = {
@@ -43,4 +44,19 @@ it('keeps phone feedback disabled without an explicit complete native destinatio
   expect(() => nativeConfig({...valid,VISOR_MOBILE_FEEDBACK_ENABLED:'true'})).toThrow();
   expect(() => nativeConfig({...valid,VISOR_MOBILE_FEEDBACK_INTAKE_ORIGIN:'https://intake.example'})).toThrow();
   for (const origin of ['http://intake.example','https://u:p@intake.example','https://intake.example/path','https://intake.example?secret=x']) expect(() => nativeConfig({...enabled,VISOR_MOBILE_FEEDBACK_INTAKE_ORIGIN:origin})).toThrow();
+});
+
+it('restricts WebView content before the bridge loads the bundled app', () => {
+  const activity = readFileSync(new URL(
+    '../android/app/src/main/java/sh/hyperme/visor/mobile/MainActivity.java', import.meta.url,
+  ), 'utf8');
+  const bridgeSetup = activity.match(/protected void load\(\)\s*\{([\s\S]*?)\n    \}/)?.[1] ?? '';
+  expect(bridgeSetup).toContain('super.load();');
+  const beforeBridge = bridgeSetup.split('super.load();', 1)[0];
+  expect(beforeBridge).toMatch(/settings\.setAllowContentAccess\(false\);/);
+  expect(beforeBridge).toMatch(/settings\.setAllowFileAccess\(false\);/);
+
+  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const policy = page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
+  expect(policy?.split(';').map(directive => directive.trim())).toContain("frame-src 'none'");
 });

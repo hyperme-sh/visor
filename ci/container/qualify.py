@@ -1,38 +1,29 @@
 #!/usr/bin/env python3
-"""Qualify an already-started two-bot Compose project; no host UI/device access."""
+"""Qualify an already-started two-bot Compose project; no host UI/device access.
+
+The project name is fixed so this script does not take command names or
+container identifiers from the command line. Start the writer and reader
+with `docker compose -p visor-qualify`.
+"""
 import argparse
 import concurrent.futures
 import hashlib
 import json
 from pathlib import Path
-import re
+import os
 import subprocess
 import time
 
-
-PROJECT_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789_-"
-IMAGE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/:@-"
-
-
-def token(value, alphabet, pattern):
-    """Return a string built only from the fixed alphabet after a pattern check."""
-    if not re.fullmatch(pattern, value):
-        raise argparse.ArgumentTypeError('invalid value')
-    return "".join(alphabet[alphabet.index(ch)] for ch in value)
-
+PROJECT = "visor-qualify"
 
 parser = argparse.ArgumentParser()
-parser.add_argument('project', type=lambda v: token(v, PROJECT_CHARS, r'[a-z0-9][a-z0-9_-]{0,62}'))
-parser.add_argument('--image', required=True, type=lambda v: token(v, IMAGE_CHARS, r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}'))
 parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
-project = args.project
-image = args.image
 args.output.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[2]
-compose = ['docker', 'compose', '-p', project, '-f', str(root/'container/compose.yaml')]
-import os
-env = dict(os.environ, VISOR_IMAGE=image)
+compose = ['docker', 'compose', '-p', PROJECT, '-f', str(root/'container/compose.yaml')]
+env = dict(os.environ)
+project = PROJECT
 
 def run(argv, data=None, expected=0):
     result = subprocess.run(argv, input=data, capture_output=True, env=env, check=False)
@@ -56,7 +47,7 @@ def ready(bot):
         time.sleep(0.2)
     raise AssertionError('container not healthy')
 
-report = {'image': image, 'bots': {}, 'checks': []}
+report = {'bots': {}, 'checks': []}
 def passed(label):
     report['checks'].append(label)
     print('PASS ' + label, flush=True)
@@ -143,7 +134,7 @@ execute('writer','python3','/home/bot/qualification/mcp-persistence.py','cleanup
 passed('restart-isolation durable-trust changed-source-denial revocation stable-identity')
 
 report['packages'] = execute('writer','cat','/usr/share/visor-packages.txt').decode()
-report['image'] = json.loads(run(['docker','image','inspect',image]))[0]
+report['image'] = json.loads(run(['docker','image','inspect',report['bots']['writer']['image_id']]))[0]
 # Keep only reproducible metadata, not engine paths or environment/config values.
 report['image'] = {k: report['image'][k] for k in ('Id','Architecture','Os','Size','RepoDigests')}
 (args.output/'report.json').write_text(json.dumps(report, indent=2)+'\n')

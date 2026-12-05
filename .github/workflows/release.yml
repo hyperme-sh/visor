@@ -49,11 +49,11 @@ jobs:
           # The hosted runner's regional mirror repeatedly stalled on cross-toolchain downloads.
           sudo sed -i \
             -e 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|http://security.ubuntu.com/ubuntu|https://security.ubuntu.com/ubuntu|g' \
+            -e 's|http\(://security\.ubuntu\.com/ubuntu\)|https\1|g' \
             /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y gcc-aarch64-linux-gnu rpm
-          curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 --retry-all-errors -o /tmp/nfpm.tar.gz \
+          curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 --retry 3 --retry-all-errors -o /tmp/nfpm.tar.gz \
             https://github.com/goreleaser/nfpm/releases/download/v2.47.0/nfpm_2.47.0_Linux_x86_64.tar.gz
           tar -C /tmp -xzf /tmp/nfpm.tar.gz nfpm
           sudo install -m 0755 /tmp/nfpm /usr/local/bin/nfpm

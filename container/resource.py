@@ -26,7 +26,7 @@ def component(value):
 
 def read_file(root, name):
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+        fd = os.open(os.path.basename(name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
     except FileNotFoundError:
         return None
     with os.fdopen(fd, 'rb') as stream:
@@ -53,7 +53,7 @@ def run():
     # Reject resource-root symlinks as well as file symlinks.
     base = os.open('/resources', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        root = os.open(args.resource, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base)
+        root = os.open(os.path.basename(args.resource), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base)
     finally:
         os.close(base)
     try:
@@ -90,7 +90,7 @@ def run():
                     stream.write(data)
                     stream.flush()
                     os.fsync(stream.fileno())
-                os.rename(temporary, args.name, src_dir_fd=root, dst_dir_fd=root)
+                os.rename(temporary, os.path.basename(args.name), src_dir_fd=root, dst_dir_fd=root)
                 os.fsync(root)
             finally:
                 try:

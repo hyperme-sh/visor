@@ -3,6 +3,8 @@ buildscript {
     dependencies { classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21") }
 }
 
+dependencyLocking { lockAllConfigurations() }
+
 plugins {
     id("com.android.application") version "9.5.3"
 }
@@ -21,7 +23,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildTypes { getByName("release") { isMinifyEnabled = false } }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+    }
     packaging {
         jniLibs.useLegacyPackaging = false
         jniLibs.keepDebugSymbols += "**/*.so"

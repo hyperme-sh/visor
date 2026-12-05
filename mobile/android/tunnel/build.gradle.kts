@@ -3,6 +3,8 @@ buildscript {
     dependencies { classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21") }
 }
 
+dependencyLocking { lockAllConfigurations() }
+
 plugins {
     id("com.android.library") version "9.5.3"
 }

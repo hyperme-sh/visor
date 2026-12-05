@@ -975,11 +975,12 @@ fn on_click(
             let status = Arc::clone(&app.status);
             let action = hit.action;
             let confirmation = app.poller.confirmation();
+            let session = app.session_id.clone();
             std::thread::spawn(move || {
                 let result = if action == Action::Feedback {
                     crate::feedback::run(confirmation)
                 } else if action == Action::ManageCompanions {
-                    crate::companions::run(confirmation)
+                    crate::companions::run(confirmation, session.as_deref())
                 } else if action == Action::ChooseSession {
                     crate::session_selection::run()
                 } else if action == Action::McpTrust {
@@ -1032,7 +1033,7 @@ fn start_squad_nest(app: &mut App) {
     let (send, receive) = mpsc::channel();
     app.squad_nest = Some(receive);
     std::thread::spawn(move || {
-        let result = crate::visor::squad_nest_request(&session);
+        let result = crate::visor::squad_nest_request(&session, None);
         let _ = send.send((session, result));
     });
 }
@@ -1106,7 +1107,7 @@ fn start_login(status: Arc<Mutex<String>>, busy: Arc<Mutex<bool>>) {
     });
 }
 
-fn open_url(url: &str) -> std::io::Result<()> {
+pub(crate) fn open_url(url: &str) -> std::io::Result<()> {
     std::process::Command::new("xdg-open")
         .arg(url)
         .spawn()

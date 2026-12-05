@@ -976,6 +976,7 @@ async fn workspace_task(
 #[serde(deny_unknown_fields)]
 struct SquadNestRequest {
     session: Uuid,
+    saved_set: Option<Uuid>,
 }
 
 async fn companion_squad(
@@ -988,24 +989,47 @@ async fn companion_squad(
         return Err(ApiError::forbidden("Private host companion required"));
     }
     tokio::task::spawn_blocking(move || {
+        let refusal = |error| match error {
+            Refusal::Unconfigured => ApiError {
+                status: StatusCode::NOT_FOUND,
+                message: "Squad nest is unconfigured".into(),
+            },
+            Refusal::Changed => ApiError::conflict("Squad companion set or session changed"),
+            Refusal::Unavailable => ApiError::unavailable("Could not resolve the Squad forum"),
+        };
+        let forum_for = |id| {
+            state.companions
+                .get()
+                .ok_or(Refusal::Unavailable)?
+                .saved_forum(id)
+                .map_err(|_| Refusal::Changed)
+        };
+        let saved_forum = body.saved_set.map(forum_for).transpose().map_err(refusal)?;
         let current = || {
             if state.companion_session().map(|selected| selected.id) != Some(body.session) {
                 return Err(Refusal::Changed);
+            }
+            if let Some(id) = body.saved_set {
+                if Some(forum_for(id)?.as_str()) != saved_forum.as_deref() {
+                    return Err(Refusal::Changed);
+                }
             }
             state.companions.get()
                 .map(|runtime| runtime.squad_companions().map_err(|_| Refusal::Unavailable))
                 .transpose()
         };
-        let destination = crate::squad_nest::resolve(&crate::mcp::config_dir(), body.session, current)
-            .map_err(|error| match error {
-                Refusal::Unconfigured => ApiError {
-                    status: StatusCode::NOT_FOUND,
-                    message: "Squad nest is unconfigured".into(),
-                },
-                Refusal::Changed => ApiError::conflict("Squad companion set or session changed"),
-                Refusal::Unavailable => ApiError::unavailable("Could not resolve the Squad forum"),
-            })?;
-        Ok(Json(serde_json::json!({ "session": body.session, "destination": destination })))
+        let destination = crate::squad_nest::resolve(
+            &crate::mcp::config_dir(),
+            body.session,
+            saved_forum.as_deref(),
+            current,
+        )
+        .map_err(refusal)?;
+        let mut reply = serde_json::json!({ "session": body.session, "destination": destination });
+        if let Some(saved_set) = body.saved_set {
+            reply["saved_set"] = serde_json::json!(saved_set);
+        }
+        Ok(Json(reply))
     })
     .await
     .map_err(|_| ApiError::internal("Squad resolver failed"))?
@@ -1022,7 +1046,10 @@ async fn companion_manager_request(State(state): State<Arc<AppState>>, Extension
     tokio::task::spawn_blocking(move || {
         state.initialize_companions()?;
         let runtime = state.companions.get().ok_or_else(|| ApiError::unavailable("Companion manager unavailable"))?;
-        runtime.request(body).map(Json).map_err(|error| ApiError::conflict(format!("Companion operation refused: {error:?}")))
+        let session = state.companion_session().map(|selected| selected.id);
+        runtime.request(body, session).map(Json).map_err(|error| {
+            ApiError::conflict(format!("Companion operation refused: {error:?}"))
+        })
     }).await.map_err(|_| ApiError::internal("Companion operation failed"))?
 }
 

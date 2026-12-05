@@ -28,6 +28,19 @@ saved definition does not stop desktops, delete homes, or revoke enrollments.
 Deleting an enrolled source can make saved references unusable; save a new set
 from currently enrolled companions in that case.
 
+When the current Visor session has a registered Squad, saving a set also
+records its minted forum ID. Choose **Open saved Squad** from the saved set to
+open that forum without loading its desktops. Visor requests a fresh resolution
+using the current registration for that exact forum. The signed-in Squad
+browser resolves the forum name and roster from current authority records.
+
+After reinstalling or moving to another machine, restore the owner-private
+saved-set file from your backup and enroll the current Visor session for the
+same forum ID. Follow [Open the Squad forum](session-destinations.md#open-the-squad-forum)
+with the new machine's registration details. The saved ID works across
+renames and carries no credentials or membership. Local-only sets omit the
+forum ID.
+
 Unit tests use temporary local files and a fake manager backend. They cover
 private persistence, credential-field refusal, scope binding, capacity and grant
 refusals before guest creation, and the private profile route. They do not start

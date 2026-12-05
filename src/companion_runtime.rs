@@ -397,17 +397,24 @@ impl Runtime {
             .collect())
     }
 
-    pub fn request(&self, body: Value) -> Result<Value, Error> {
+    pub(crate) fn saved_forum(&self, id: Uuid) -> Result<String, Error> {
+        self.profiles
+            .lock()
+            .map_err(|_| Error::Backend)?
+            .get(id)?
+            .forum_id
+            .ok_or(Error::Stale)
+    }
+
+    pub fn request(&self, body: Value, session: Option<Uuid>) -> Result<Value, Error> {
         let action = body["action"].as_str().ok_or(Error::Invalid)?;
         let mut manager = self.manager.lock().map_err(|_| Error::Backend)?;
         // Refresh pending host revocations before showing or acting on state.
         let _ = manager.tick();
         let mut broker = self.broker.lock().map_err(|_| Error::Backend)?;
         if action == "sets" {
-            let sets = self.profiles.lock().map_err(|_| Error::Backend)?.list()?;
-            return Ok(
-                json!({"sets":sets.into_iter().map(|(id,name,count,requires_owner)|json!({"id":id,"name":name,"members":count,"requires_owner":requires_owner})).collect::<Vec<_>>()}),
-            );
+            let profiles = self.profiles.lock().map_err(|_| Error::Backend)?;
+            return Ok(json!({"sets": profiles.list()?}));
         }
         if action == "save_set" {
             let members = manager
@@ -428,11 +435,14 @@ impl Runtime {
                     })
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
+            let forum_id = session.and_then(|session| {
+                crate::squad_nest::registered_forum(&crate::mcp::config_dir(), session)
+            });
             let id = self
                 .profiles
                 .lock()
                 .map_err(|_| Error::Backend)?
-                .create(body["name"].as_str().ok_or(Error::Invalid)?.into(), members)?;
+                .create(body["name"].as_str().ok_or(Error::Invalid)?.into(), members, forum_id)?;
             return Ok(json!({"id":id}));
         }
         if matches!(action, "load_set" | "delete_set") {

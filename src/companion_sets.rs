@@ -58,6 +58,16 @@ pub struct SavedSet {
     pub id: Uuid,
     pub name: String,
     pub members: Vec<Member>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forum_id: Option<String>,
+}
+#[derive(Serialize)]
+pub struct Summary<'a> {
+    id: Uuid,
+    name: &'a str,
+    members: usize,
+    requires_owner: bool,
+    forum_id: Option<&'a str>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,6 +113,7 @@ impl Store {
                 s.id.is_nil()
                     || !ids.insert(s.id)
                     || !valid_name(&s.name)
+                    || !valid_forum(s.forum_id.as_deref())
                     || s.members.is_empty()
                     || s.members.len() > 3
                     || s.members.iter().any(|m| !m.valid())
@@ -159,7 +170,7 @@ impl Store {
         }
         result
     }
-    pub fn list(&self) -> Result<Vec<(Uuid, String, usize, bool)>, Error> {
+    pub fn list(&self) -> Result<Vec<Summary<'_>>, Error> {
         if self.poisoned {
             return Err(Error::Backend);
         }
@@ -167,13 +178,12 @@ impl Store {
             .data
             .sets
             .iter()
-            .map(|s| {
-                (
-                    s.id,
-                    s.name.clone(),
-                    s.members.len(),
-                    s.members.iter().any(|m| m.grant.is_some()),
-                )
+            .map(|s| Summary {
+                id: s.id,
+                name: &s.name,
+                members: s.members.len(),
+                requires_owner: s.members.iter().any(|m| m.grant.is_some()),
+                forum_id: s.forum_id.as_deref(),
             })
             .collect())
     }
@@ -188,8 +198,14 @@ impl Store {
             .cloned()
             .ok_or(Error::Stale)
     }
-    pub fn create(&mut self, name: String, members: Vec<Member>) -> Result<Uuid, Error> {
+    pub fn create(
+        &mut self,
+        name: String,
+        members: Vec<Member>,
+        forum_id: Option<String>,
+    ) -> Result<Uuid, Error> {
         if !valid_name(&name)
+            || !valid_forum(forum_id.as_deref())
             || members.is_empty()
             || members.len() > 3
             || members.iter().any(|m| !m.valid())
@@ -201,7 +217,12 @@ impl Store {
         }
         let id = Uuid::new_v4();
         self.update(|data| {
-            data.sets.push(SavedSet { id, name, members });
+            data.sets.push(SavedSet {
+                id,
+                name,
+                members,
+                forum_id,
+            });
             Ok(id)
         })
     }
@@ -267,6 +288,10 @@ impl Store {
         })
     }
 }
+fn valid_forum(forum_id: Option<&str>) -> bool {
+    forum_id.is_none_or(crate::squad_nest::canonical_forum)
+}
+
 fn valid_name(value: &str) -> bool {
     !value.trim().is_empty() && value.len() <= 64 && !value.chars().any(char::is_control)
 }
@@ -370,20 +395,39 @@ mod tests {
         )
         .unwrap();
         let source = scope();
+        let forum = format!("forum_p_{}_{}", "a".repeat(128), "b".repeat(32));
         let mut store = Store::open(&temp.0).unwrap();
         store
             .configure(source, "source instructions".into())
             .unwrap();
         let id = store
-            .create("Reviewers".into(), vec![member(source)])
+            .create(
+                "Reviewers".into(),
+                vec![member(source)],
+                Some(forum.clone()),
+            )
             .unwrap();
         drop(store);
         let mut store = Store::open(&temp.0).unwrap();
         let saved = store.get(id).unwrap();
+        assert_eq!(saved.forum_id.as_deref(), Some(forum.as_str()));
         assert_eq!(saved.members[0].grant.unwrap().scope(), source);
         assert_eq!(saved.members[0].instructions, "Review the assigned change");
         let bytes = std::fs::read_to_string(temp.0.join("companion-sets.json")).unwrap();
         assert!(!bytes.contains("credential-canary"));
+        let restored = Temp::new();
+        std::fs::copy(
+            temp.0.join("companion-sets.json"),
+            restored.0.join("companion-sets.json"),
+        )
+        .unwrap();
+        let backed_up = Store::open(&restored.0).unwrap().get(id).unwrap();
+        assert_eq!(backed_up.forum_id.as_deref(), Some(forum.as_str()));
+        let record = serde_json::to_value(backed_up).unwrap();
+        assert_eq!(record["forum_id"], forum);
+        for field in ["destination", "roster", "owner_name"] {
+            assert!(record.get(field).is_none());
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -412,16 +456,39 @@ mod tests {
         value["credential"] = "secret".into();
         assert!(serde_json::from_value::<Member>(value).is_err());
         let mut store = Store::open(&temp.0).unwrap();
-        assert!(store.create(" ".into(), vec![member(source)]).is_err());
-        assert!(store.create("empty".into(), vec![]).is_err());
         assert!(store
-            .create("too many".into(), vec![member(source); 4])
+            .create(" ".into(), vec![member(source)], None)
+            .is_err());
+        assert!(store.create("empty".into(), vec![], None).is_err());
+        assert!(store
+            .create("too many".into(), vec![member(source); 4], None)
             .is_err());
         let mut invalid = member(source);
         invalid.instructions = "x".repeat(4097);
-        assert!(store.create("oversize".into(), vec![invalid]).is_err());
+        assert!(store
+            .create("oversize".into(), vec![invalid], None)
+            .is_err());
+        assert!(store
+            .create(
+                "URL".into(),
+                vec![member(source)],
+                Some("https://squad.example/feed/squad".into())
+            )
+            .is_err());
         assert!(store.configure(source, "bad\0text".into()).is_err());
         assert!(store.list().unwrap().is_empty());
+
+        let id = store
+            .create("Local only".into(), vec![member(source)], None)
+            .unwrap();
+        let record = serde_json::to_value(store.get(id).unwrap()).unwrap();
+        assert!(record.get("forum_id").is_none());
+        assert!(Store::open(&temp.0)
+            .unwrap()
+            .get(id)
+            .unwrap()
+            .forum_id
+            .is_none());
     }
     #[test]
     fn capacity_refusal_preserves_existing_sets_and_profiles() {
@@ -434,7 +501,7 @@ mod tests {
         for i in 0..32 {
             ids.push(
                 store
-                    .create(format!("set {i}"), vec![expanded.clone(); 3])
+                    .create(format!("set {i}"), vec![expanded.clone(); 3], None)
                     .unwrap(),
             );
         }

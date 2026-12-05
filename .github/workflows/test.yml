@@ -246,10 +246,10 @@ jobs:
       - name: Compile optional Apple WireGuard adapter and run unit contracts
         if: matrix.os == 'macos-latest'
         run: |
-          swift build --package-path mobile/apple/tunnel --target VisorMeshTunnel
-          swift build --package-path mobile/apple/tunnel --scratch-path "$RUNNER_TEMP/apple-tunnel-ios" \
+          swift build --force-resolved-versions --package-path mobile/apple/tunnel --target VisorMeshTunnel
+          swift build --force-resolved-versions --package-path mobile/apple/tunnel --scratch-path "$RUNNER_TEMP/apple-tunnel-ios" \
             --triple arm64-apple-ios15.0 --sdk "$(xcrun --sdk iphoneos --show-sdk-path)" --target VisorMeshTunnel
-          swift build --package-path mobile/apple/tunnel --scratch-path "$RUNNER_TEMP/apple-tunnel-simulator" \
+          swift build --force-resolved-versions --package-path mobile/apple/tunnel --scratch-path "$RUNNER_TEMP/apple-tunnel-simulator" \
             --triple arm64-apple-ios15.0-simulator --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" --target VisorMeshTunnel
           swiftc mobile/apple/tunnel/Sources/VisorMeshTunnel/TunnelMonitor.swift \
             mobile/apple/tunnel/Contracts/main.swift -o "$RUNNER_TEMP/apple-tunnel-contract"
@@ -305,11 +305,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
         if: matrix.os == 'ubuntu-latest'
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '9.6.0'
           cache-disabled: true
       - name: Build optional Android WireGuard adapter and run unit contracts
         if: matrix.os == 'ubuntu-latest'
-        run: gradle --no-daemon -p mobile/android/tunnel testReleaseUnitTest assembleRelease
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          gradle --no-daemon -p mobile/android/tunnel test assembleRelease
+          test -n "$(find mobile/android/tunnel/build/test-results -name 'TEST-sh.hyperme.visor.mobile.tunnel.TunnelMonitorTest.xml' -print -quit)"
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest'
         with:
@@ -376,10 +379,10 @@ jobs:
         run: |
           python3 mobile/app/stage-apple.py "$RUNNER_TEMP/mobile-apple/hypermesh-visor-mobile-ios-arm64.zip"
           cd mobile/app
-          npm ci
+          npm ci --ignore-scripts
           npm test
           npm run build
-          npx cap sync ios
+          node_modules/.bin/cap sync ios
           bash build-apple-tunnel.sh
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
@@ -397,10 +400,10 @@ jobs:
           export VISOR_TUNNEL_AAR="$PWD/mobile/android/tunnel/build/outputs/aar/hypermesh-visor-tunnel-release.aar"
           export VISOR_MOBILE_AAR="$PWD/mobile/android/library/build/outputs/aar/hypermesh-visor-mobile-release.aar"
           cd mobile/app
-          npm ci
+          npm ci --ignore-scripts
           npm test
           npm run build
-          npx cap sync android
+          node_modules/.bin/cap sync android
           cd android
           ./gradlew --no-daemon assembleRelease
       - name: Verify the installed Android version and build in the footer

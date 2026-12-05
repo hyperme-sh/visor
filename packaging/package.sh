@@ -75,7 +75,7 @@ conductor_revision=7545fc2eded4429a2bfa14fdc9b44f8a5f3a6663
 conductor_sha256=80014b6b65d3eb10f83568043e0e3090db04534034ce11fb27b2f86dda5b5905
 conductor_src=$(mktemp -d)
 trap 'rm -rf -- "$conductor_src"' EXIT
-curl --fail --silent --show-error --location \
+curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
   "https://codeload.github.com/hyperme-sh/conductor/tar.gz/$conductor_revision" \
   -o "$conductor_src/source.tar.gz"
 echo "$conductor_sha256  $conductor_src/source.tar.gz" | sha256sum --check --status

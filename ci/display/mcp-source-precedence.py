@@ -13,7 +13,7 @@ if sys.argv[1] in ('--base-probe', '--override-probe'):
     expected = 'MCP_PROFILE_OVERRIDE_PRIVATE_SENTINEL' if override else 'MCP_SOURCE_PRECEDENCE_PRIVATE_SENTINEL'
     assert os.environ.get('PRIVATE_TEST_VALUE') == expected, 'wrong effective environment'
     if override:
-        assert Path.cwd() == Path(sys.argv[2]).parent / 'override cwd', 'wrong effective cwd'
+        assert Path.cwd() == Path(os.environ['VISOR_FIXTURE_DIR']) / 'override cwd', 'wrong effective cwd'
     runpy.run_path(str(Path(__file__).with_name('mcp-discovery.py')))['server'](sys.argv[2])
     raise SystemExit(0)
 
@@ -52,8 +52,9 @@ try:
             marker = directory / label
             markers[label] = marker
             return {'command': sys.executable, 'args': [
-                str(Path(__file__).resolve()), '--base-probe', str(marker)],
-                'env': {'PRIVATE_TEST_VALUE': sentinel}, 'enabled': enabled}
+                str(Path(__file__).resolve()), '--base-probe', label],
+                'env': {'PRIVATE_TEST_VALUE': sentinel,
+                        'VISOR_FIXTURE_DIR': str(directory)}, 'enabled': enabled}
         ambient.write_text(json.dumps({'mcpServers': {'ambient': definition('ambient-unselected')}}))
         overridden = definition('user-winner')
         overridden['command'] = str(directory / 'must-not-execute')

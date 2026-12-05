@@ -16,6 +16,29 @@ from pathlib import Path
 from squad_conductor_contract import check_partner_handoff
 
 
+RECIPE_PATH = Path(__file__).parent / "fixtures/conductor-context-recipe.json"
+# Server-side model ids; responses never echo request-derived strings.
+KNOWN_MODELS = {model: model for model in
+                (tier["model"] for tier in json.loads(RECIPE_PATH.read_text()).values()
+                 if isinstance(tier, dict) and "model" in tier)}
+
+PROC = Path("/proc").resolve()
+
+
+def confined_proc(pid, *parts):
+    """Return a path under /proc for a numeric pid, without following a final symlink."""
+    if not str(pid).isdigit():
+        raise ValueError(f"invalid pid: {pid!r}")
+    components = (str(pid), *(str(part) for part in parts))
+    if any(part in (".", "..") or "/" in part or not part for part in components):
+        raise ValueError(f"invalid proc path: {components}")
+    path = Path("/proc", *components)
+    parent = path.parent.resolve()
+    if not parent.is_relative_to(PROC):
+        raise ValueError(f"path escapes /proc: {path}")
+    return parent / path.name
+
+
 class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -24,11 +47,15 @@ class Provider(BaseHTTPRequestHandler):
             self.server.counts.append(count)
             response = json.dumps({"count": count, "max_model_len": 64}).encode()
         elif self.path == "/v1/chat/completions":
-            self.server.calls.append((request["model"], request["max_tokens"]))
+            model = KNOWN_MODELS.get(request["model"])
+            if model is None:
+                self.send_error(404)
+                return
+            self.server.calls.append((model, request["max_tokens"]))
             prompt = request["messages"][-1]["content"]
             content = getattr(self.server, "scripted", {}).get(prompt, "ok")
             response = json.dumps({
-                "model": request["model"],
+                "model": model,
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
                              "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 28, "completion_tokens": 1},
@@ -47,7 +74,7 @@ class Provider(BaseHTTPRequestHandler):
 
 
 def check(binary, folder, server):
-    recipe_bytes = (Path(__file__).parent / "fixtures/conductor-context-recipe.json").read_bytes()
+    recipe_bytes = RECIPE_PATH.read_bytes()
     recipe = json.loads(recipe_bytes)
     (folder / "recipe.json").write_bytes(recipe_bytes)
     tiers = {
@@ -83,7 +110,7 @@ def check(binary, folder, server):
 
 def process_identity(pid):
     # comm may contain spaces or parentheses; starttime is field 22.
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    fields = confined_proc(pid, "stat").read_text().rsplit(")", 1)[1].split()
     return fields[0], fields[19]
 
 
@@ -114,12 +141,12 @@ def check_managed(visor, conductor, folder, config, stop, server):
                 if (runtime / "control.sock").exists():
                     break
                 time.sleep(.05)
-            pid, = Path(f"/proc/{child.pid}/task/{child.pid}/children").read_text().split()
-            assert Path(f"/proc/{pid}/exe").resolve() == conductor
+            pid, = confined_proc(child.pid, "task", child.pid, "children").read_text().split()
+            assert confined_proc(pid, "exe").resolve() == conductor
             _, started = process_identity(pid)
-            listener = os.readlink(f"/proc/{pid}/fd/0")
+            listener = os.readlink(confined_proc(pid, "fd", "0"))
             assert listener.startswith("socket:[")
-            assert listener in [os.readlink(fd) for fd in Path(f"/proc/{child.pid}/fd").iterdir()]
+            assert listener in [os.readlink(fd) for fd in confined_proc(child.pid, "fd").iterdir()]
             command = [
                 "curl", "--fail-with-body", "--silent", "--show-error", "--max-time", "15",
                 "--unix-socket", str(runtime / "control.sock"), "-H", "Content-Type: application/json",
@@ -152,7 +179,7 @@ def check_managed(visor, conductor, folder, config, stop, server):
             if stop is None:
                 os.kill(int(pid), signal.SIGKILL)
                 assert child.wait(timeout=5) == 1, "Visor should report managed child failure"
-                assert not Path(f"/proc/{pid}").exists(), "Conductor was not reaped"
+                assert not confined_proc(pid).exists(), "Conductor was not reaped"
             else:
                 child.send_signal(stop)
                 child.wait(timeout=10)

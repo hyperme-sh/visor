@@ -40,7 +40,7 @@ fn send(entry: &Value, mut body: Value) -> Result<Value, String> {
         crate::visor::manager_request(body)
     }
 }
-pub fn run(confirmation: crate::visor::Confirmation) -> Result<(), String> {
+pub fn run(confirmation: crate::visor::Confirmation, session: Option<&str>) -> Result<(), String> {
     loop {
         let snapshot = crate::visor::manager_request(json!({"action":"list"}))?;
         let companions = snapshot["companions"]
@@ -129,7 +129,34 @@ pub fn run(confirmation: crate::visor::Confirmation) -> Result<(), String> {
                 continue;
             };
             let selected = &sets[choice];
-            let Some(operation)=choose(&mut dialog,"Saved companion set","Loading creates fresh paused desktops and rechecks resources and current bot grants. Deleting removes only the saved definition.",&["Load paused companions".into(),"Delete saved definition".into()])? else { continue; };
+            let forum_id = selected["forum_id"].as_str();
+            let mut operations = vec![
+                "Load paused companions".into(),
+                "Delete saved definition".into(),
+            ];
+            if forum_id.is_some() {
+                operations.push("Open saved Squad".into());
+            }
+            let Some(operation) = choose(
+                &mut dialog,
+                "Saved companion set",
+                "Loading creates fresh paused desktops and rechecks current grants.",
+                &operations,
+            )?
+            else {
+                continue;
+            };
+            if operation == 2 {
+                let forum_id = forum_id.ok_or("No Squad forum is saved for this set.")?;
+                let session = session.ok_or("Open a Visor session to recover its Squad forum.")?;
+                let id = selected["id"].as_str().ok_or("Invalid saved set")?;
+                let destination = crate::visor::squad_nest_request(session, Some(id))
+                    .map_err(|error| format!("{error} Saved forum ID: {forum_id}"))?
+                    .ok_or_else(|| format!("Configure this Visor session for saved Squad {forum_id}."))?;
+                crate::window::open_url(&destination)
+                    .map_err(|_| "Could not open the saved Squad forum.")?;
+                continue;
+            }
             if operation == 1 {
                 crate::visor::manager_request(json!({"action":"delete_set","id":selected["id"]}))?;
             } else {

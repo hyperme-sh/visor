@@ -76,7 +76,7 @@ struct Reply {
     destination: String,
 }
 
-fn canonical_forum(forum: &str) -> bool {
+pub(crate) fn canonical_forum(forum: &str) -> bool {
     let Some((key, nonce)) = forum
         .strip_prefix("forum_p_")
         .and_then(|s| s.split_once('_'))
@@ -137,7 +137,20 @@ fn configured_task(directory: &Path, session: Uuid) -> Option<String> {
     forum.argument.contains('?').then_some(forum.argument)
 }
 
+pub(crate) fn registered_forum(directory: &Path, session: Uuid) -> Option<String> {
+    let binding = read_binding(directory).ok()?;
+    (binding.native.session == session).then_some(binding.forum)
+}
+
 impl Binding {
+    fn forum_for<'a>(&'a self, saved_forum: Option<&'a str>) -> Result<&'a str, Refusal> {
+        let forum = saved_forum.unwrap_or(&self.forum);
+        if forum != self.forum {
+            return Err(Refusal::Changed);
+        }
+        Ok(forum)
+    }
+
     fn members(&self, session: Uuid, live: Option<&[Scope]>) -> Result<Vec<Member<'_>>, Refusal> {
         if self.native.session != session {
             return Err(Refusal::Changed);
@@ -260,12 +273,18 @@ fn bearer(provider: &Provider) -> Result<Zeroizing<Vec<u8>>, Refusal> {
 pub(crate) fn resolve(
     directory: &Path,
     session: Uuid,
+    saved_forum: Option<&str>,
     current: impl Fn() -> Result<Option<Vec<Scope>>, Refusal>,
 ) -> Result<String, Refusal> {
     let _guard = LOOKUP.try_lock().map_err(|_| Refusal::Unavailable)?;
     let binding = read_binding(directory)?;
+    let forum = binding.forum_for(saved_forum)?;
     binding.members(session, current()?.as_deref())?;
-    let task = configured_task(directory, session);
+    let current_task = || match saved_forum {
+        Some(_) => None,
+        None => configured_task(directory, session),
+    };
+    let task = current_task();
 
     let output = bearer(&binding.bearer_provider)?;
     let token = std::str::from_utf8(&output).map_err(|_| Refusal::Unavailable)?;
@@ -296,7 +315,7 @@ pub(crate) fn resolve(
         .build()
         .post(&format!(
             "{}/api/squad/{}/visor-companion",
-            binding.origin, binding.forum
+            binding.origin, forum
         ))
         .set("Content-Type", "application/json")
         .set("Authorization", &authorization)
@@ -318,9 +337,7 @@ pub(crate) fn resolve(
     if read_binding(directory)? != binding {
         return Err(Refusal::Changed);
     }
-    if binding.members(session, current()?.as_deref())? != members
-        || configured_task(directory, session) != task
-    {
+    if binding.members(session, current()?.as_deref())? != members || current_task() != task {
         return Err(Refusal::Changed);
     }
     binding.destination(reply, task)
@@ -409,6 +426,37 @@ mod tests {
                 None,
             )
             .is_err());
+    }
+
+    #[test]
+    fn saved_forum_requires_the_same_forum_with_a_fresh_local_registration() {
+        let original = fixture();
+        let mut fresh = fixture();
+        let forum = original.forum.as_str();
+        assert_ne!(fresh.machine_id, original.machine_id);
+        assert_ne!(fresh.set_id, original.set_id);
+        assert_ne!(fresh.native.session, original.native.session);
+        assert_eq!(fresh.forum_for(Some(forum)), Ok(forum));
+
+        let destination = format!("{}/feed/squad?forum={forum}", fresh.origin);
+        let fresh_reply = |set_id| Reply {
+            version: 1,
+            forum_id: forum.into(),
+            set_id,
+            set_generation: fresh.set_generation,
+            destination: destination.clone(),
+        };
+        assert_eq!(
+            fresh.destination(fresh_reply(fresh.set_id), None),
+            Ok(destination.clone())
+        );
+        assert_eq!(
+            fresh.destination(fresh_reply(original.set_id), None),
+            Err(Refusal::Unavailable)
+        );
+
+        fresh.forum = format!("forum_p_{}_{}", "a".repeat(128), "c".repeat(32));
+        assert_eq!(fresh.forum_for(Some(forum)), Err(Refusal::Changed));
     }
 
     #[test]

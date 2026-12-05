@@ -476,9 +476,16 @@ pub fn manager_request(value: serde_json::Value) -> Result<serde_json::Value, St
     serde_json::from_str(body_of(&response).ok_or("Invalid companion response")?).map_err(|_| "Invalid companion response".into())
 }
 
-pub fn squad_nest_request(session: &str) -> Result<Option<String>, String> {
+pub fn squad_nest_request(session: &str, saved_set: Option<&str>) -> Result<Option<String>, String> {
     let session = crate::destinations::canonical_session(session).ok_or("Invalid session")?;
-    let body = serde_json::json!({"session": session}).to_string();
+    let saved_set = saved_set
+        .map(|id| crate::destinations::canonical_session(id).ok_or("Invalid saved set"))
+        .transpose()?;
+    let mut body = serde_json::json!({"session": session});
+    if let Some(id) = &saved_set {
+        body["saved_set"] = serde_json::json!(id);
+    }
+    let body = body.to_string();
     let request = format!("POST /companion/squad HTTP/1.1\r\nhost: hypermesh\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
     let socket = socket_path().ok_or("Companion socket unavailable")?;
     let Exchange::Body(response) = exchange_read_bound(&socket, &request, Duration::from_secs(20), 8192) else {
@@ -494,6 +501,11 @@ pub fn squad_nest_request(session: &str) -> Result<Option<String>, String> {
         .map_err(|_| "Invalid Squad response")?;
     if reply["session"] != session.as_str() {
         return Err("Squad session changed.".into());
+    }
+    if let Some(id) = saved_set {
+        if reply["saved_set"] != id.as_str() {
+            return Err("Saved companion set changed.".into());
+        }
     }
     Ok(Some(reply["destination"].as_str().ok_or("Invalid Squad destination")?.to_owned()))
 }

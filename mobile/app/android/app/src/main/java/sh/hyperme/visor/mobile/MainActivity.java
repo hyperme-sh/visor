@@ -3,6 +3,8 @@ package sh.hyperme.visor.mobile;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.annotation.CapacitorPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override public void onCreate(android.os.Bundle state) {
@@ -17,6 +19,25 @@ public class MainActivity extends BridgeActivity {
         WebSettings settings = webView.getSettings();
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccess(false);
+
+        // Capacitor 8 loads its built-ins before these replacements, then loads
+        // the first page. Remove the unused interfaces before any app script runs.
+        bridgeBuilder.addPluginInstance(new DisabledCapacitorCookies());
+        bridgeBuilder.addPluginInstance(new DisabledCapacitorHttp());
         super.load();
+    }
+
+    @CapacitorPlugin(name = "CapacitorCookies")
+    private static final class DisabledCapacitorCookies extends Plugin {
+        @Override public void load() {
+            getBridge().getWebView().removeJavascriptInterface("CapacitorCookiesAndroidInterface");
+        }
+    }
+
+    @CapacitorPlugin(name = "CapacitorHttp")
+    private static final class DisabledCapacitorHttp extends Plugin {
+        @Override public void load() {
+            getBridge().getWebView().removeJavascriptInterface("CapacitorHttpAndroidInterface");
+        }
     }
 }

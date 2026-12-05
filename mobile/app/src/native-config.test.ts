@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import config from '../capacitor.config';
 import { nativeConfig } from '../native-config';
 const valid = {
   VISOR_MOBILE_ISSUER: 'https://identity.example/realms/public',
@@ -59,4 +60,32 @@ it('restricts WebView content before the bridge loads the bundled app', () => {
   const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const policy = page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
   expect(policy?.split(';').map(directive => directive.trim())).toContain("frame-src 'none'");
+});
+
+it('removes the unused Android plugin interfaces before Capacitor loads the first page', () => {
+  const activity = readFileSync(new URL(
+    '../android/app/src/main/java/sh/hyperme/visor/mobile/MainActivity.java', import.meta.url,
+  ), 'utf8');
+  const beforeBridge = activity.split('super.load();', 1)[0];
+  for (const plugin of ['CapacitorCookies', 'CapacitorHttp']) {
+    expect(beforeBridge).toContain(`bridgeBuilder.addPluginInstance(new Disabled${plugin}());`);
+    expect(activity).toContain(`@CapacitorPlugin(name = "${plugin}")`);
+    expect(activity).toContain(`removeJavascriptInterface("${plugin}AndroidInterface");`);
+    expect(config.plugins?.[plugin]?.enabled).toBe(false);
+  }
+
+  // Guard the initialization order this relies on when updating Capacitor.
+  const capacitor = readFileSync(new URL(
+    '../node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java', import.meta.url,
+  ), 'utf8');
+  expect(capacitor).toMatch(/this\.registerAllPlugins\(\);\s*this\.loadWebView\(\);/);
+  const registerPlugins = capacitor.match(/private void registerAllPlugins\(\)\s*\{([\s\S]*?)\n    \}/)?.[1] ?? '';
+  const [builtIns] = registerPlugins.split('for (Plugin plugin : pluginInstances)', 1);
+  expect(builtIns).toContain('registerPlugin(com.getcapacitor.plugin.CapacitorCookies.class);');
+  expect(builtIns).toContain('registerPlugin(com.getcapacitor.plugin.CapacitorHttp.class);');
+  expect(registerPlugins).toMatch(/for \(Plugin plugin : pluginInstances\)\s*\{\s*registerPluginInstance\(plugin\);/);
+});
+
+it('keeps Android WebView bridge payloads out of Capacitor logs', () => {
+  expect(config.android?.loggingBehavior).toBe('none');
 });

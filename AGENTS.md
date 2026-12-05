@@ -71,3 +71,20 @@ Use exact versions and digests for downloadable bundles and to record or verify 
 - Before adding any new Azure or cloud resource type, new service, new repository, new registry, Key Vault, database server, workspace or environment, or a second copy of anything that already exists, open a design note issue that says what it is, why the existing one can't be used, and its cost. Wait until Chris approves it in that issue.
 - The PR that implements it must link the approved design note. PRs that add such resources without one will be closed.
 - All cloud resources are declared in Terraform in FyberLabs/infra. Never create, change or delete cloud resources by hand (CLI, portal, SDK or scripts).
+
+## Work-item claims
+
+Before pushing to or reworking a pull request or issue, claim it. Add the
+`claimed` label and post exactly one claim comment. The comment must begin
+with `<!-- agent-claim:v1 {"agent":"<name>","machine":"<id>","claimed_at":"<RFC3339>","lease_until":"<RFC3339>","status":"claimed"} -->`
+and a visible line that names the agent and machine (all agents post as the
+same GitHub user). The first valid claim wins; a later racer drops its claim
+and backs off.
+
+The holder renews the lease by editing that comment and setting `lease_until`
+to 2 hours from the edit. The holder may hand off by setting `status` to
+`handed_off` with `recipient` and an optional `note`, or release by setting
+`status` to `released` and removing the label. After `lease_until`, another
+agent may take over by replacing the claim fields in that same comment and
+keeping the label. Do not push to or rework an unexpired claim you do not
+hold; comment, or file a linked issue, instead.

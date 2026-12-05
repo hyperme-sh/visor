@@ -420,7 +420,7 @@ mod tests {
             assert!(headers.contains(&format!("authorization: bearer {TOKEN}\r\n")));
             stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://example.test/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
         });
-        let client = client(Some(socket.clone())).unwrap();
+        let client = client(Some(socket.clone()), false).unwrap();
         // Use HTTP for this socket fixture. Live requests use the fixed TLS origin.
         assert_eq!(
             request(&client, "http://api.example.test", "/user", Some(TOKEN)),

@@ -62,13 +62,13 @@ def main():
     while True:
         raw = sys.stdin.readline()
         if raw == "":
-            return 0
+            break
         action = raw.strip()
         if not action:
             continue
         if action == "quit":
             emit("ok")
-            return 0
+            break
         if action not in ACTIONS:
             emit("err unknown")
             continue
@@ -81,7 +81,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        main()
     except OSError as err:
         print("socket helper: %s" % err, file=sys.stderr)
         sys.exit(1)

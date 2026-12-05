@@ -1,6 +1,6 @@
 raise SystemExit("Historical unauthenticated bridge driver disabled; see README.md")
-import json, pathlib, subprocess, time, struct, base64
-root=pathlib.Path('/tmp/visor-native-qualification')
+import json, pathlib, subprocess, time, struct, base64, tempfile, os
+root=pathlib.Path(os.environ['VISOR_FIXTURE_DIR'] if 'VISOR_FIXTURE_DIR' in os.environ else tempfile.mkdtemp(prefix='visor-native-qualification-'))
 app=pathlib.Path.home()/'Applications/Hypermesh Visor Development.app'
 def call(request):
  d=root/('call-'+str(time.time_ns()));d.mkdir(mode=0o700)

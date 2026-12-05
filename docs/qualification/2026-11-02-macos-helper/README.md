@@ -21,9 +21,10 @@ Passed against a disposable AppKit test window:
 
 Capture pixels are not committed: the screen can contain unrelated user data.
 Only dimensions and byte count are retained. Fixture and driver sources are
-included to describe exactly what ran. The driver uses `/tmp/visor-native-qualification`
-on the Mac; compile/start `Fixture.swift` there before running `run.py`. Use a
-fresh fixture directory for another run. The installed app must already exist
+included to describe exactly what ran. The disabled driver creates a private
+temporary directory, or uses `VISOR_FIXTURE_DIR` when set, on the Mac;
+compile/start `Fixture.swift` with the same directory before running `run.py`.
+Use a fresh fixture directory for another run. The installed app must already exist
 and have the permissions granted. The driver launches it in the background via
 LaunchServices and waits for a complete JSON-line response.
 

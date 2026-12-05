@@ -22,6 +22,22 @@ KNOWN_MODELS = {model: model for model in
                 (tier["model"] for tier in json.loads(RECIPE_PATH.read_text()).values()
                  if isinstance(tier, dict) and "model" in tier)}
 
+PROC = Path("/proc").resolve()
+
+
+def confined_proc(pid, *parts):
+    """Return a path under /proc for a numeric pid, without following a final symlink."""
+    if not str(pid).isdigit():
+        raise ValueError(f"invalid pid: {pid!r}")
+    components = (str(pid), *(str(part) for part in parts))
+    if any(part in (".", "..") or "/" in part or not part for part in components):
+        raise ValueError(f"invalid proc path: {components}")
+    path = Path("/proc", *components)
+    parent = path.parent.resolve()
+    if not parent.is_relative_to(PROC):
+        raise ValueError(f"path escapes /proc: {path}")
+    return parent / path.name
+
 
 class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
@@ -94,7 +110,7 @@ def check(binary, folder, server):
 
 def process_identity(pid):
     # comm may contain spaces or parentheses; starttime is field 22.
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    fields = confined_proc(pid, "stat").read_text().rsplit(")", 1)[1].split()
     return fields[0], fields[19]
 
 
@@ -125,12 +141,12 @@ def check_managed(visor, conductor, folder, config, stop, server):
                 if (runtime / "control.sock").exists():
                     break
                 time.sleep(.05)
-            pid, = Path(f"/proc/{child.pid}/task/{child.pid}/children").read_text().split()
-            assert Path(f"/proc/{pid}/exe").resolve() == conductor
+            pid, = confined_proc(child.pid, "task", child.pid, "children").read_text().split()
+            assert confined_proc(pid, "exe").resolve() == conductor
             _, started = process_identity(pid)
-            listener = os.readlink(f"/proc/{pid}/fd/0")
+            listener = os.readlink(confined_proc(pid, "fd", "0"))
             assert listener.startswith("socket:[")
-            assert listener in [os.readlink(fd) for fd in Path(f"/proc/{child.pid}/fd").iterdir()]
+            assert listener in [os.readlink(fd) for fd in confined_proc(child.pid, "fd").iterdir()]
             command = [
                 "curl", "--fail-with-body", "--silent", "--show-error", "--max-time", "15",
                 "--unix-socket", str(runtime / "control.sock"), "-H", "Content-Type: application/json",
@@ -163,7 +179,7 @@ def check_managed(visor, conductor, folder, config, stop, server):
             if stop is None:
                 os.kill(int(pid), signal.SIGKILL)
                 assert child.wait(timeout=5) == 1, "Visor should report managed child failure"
-                assert not Path(f"/proc/{pid}").exists(), "Conductor was not reaped"
+                assert not confined_proc(pid).exists(), "Conductor was not reaped"
             else:
                 child.send_signal(stop)
                 child.wait(timeout=10)

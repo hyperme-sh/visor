@@ -22,6 +22,15 @@ initialized = 0
 changed = threading.Event()
 reopen = threading.Event()
 teardown = threading.Event()
+# Server-side JSON-RPC ids; the HTTP client issues monotone integers from 1.
+RPC_IDS = {i: i for i in range(1, 256)}
+
+
+def rpc_id(request):
+    mapped = RPC_IDS.get(request.get('id'))
+    if mapped is None:
+        raise AssertionError('unexpected id')
+    return mapped
 
 
 def record(event):
@@ -70,7 +79,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             initialized += 1
             connection = str(initialized)
             record(('initialize', connection))
-            self.reply(200, {'jsonrpc': '2.0', 'id': request['id'], 'result': {
+            self.reply(200, {'jsonrpc': '2.0', 'id': rpc_id(request), 'result': {
                 'protocolVersion': protocol, 'capabilities': {'tools': {'listChanged': True}},
                 'serverInfo': {'name': 'http-fixture', 'version': '1'}}}, {'Mcp-Session-Id': connection})
             return
@@ -123,7 +132,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             result = {'tools': [{'name': tool, 'inputSchema': {'type': 'object'}}]}
             if cursor is None:
                 result['nextCursor'] = 'page-two'
-            self.reply(200, {'jsonrpc': '2.0', 'id': request['id'], 'result': result})
+            self.reply(200, {'jsonrpc': '2.0', 'id': rpc_id(request), 'result': result})
         elif method == 'tools/call':
             tool = request['params']['name']
             assert tool in ('ping', 'redirect', 'updated'), 'unknown tool'
@@ -131,7 +140,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if tool == 'redirect':
                 self.reply(307, headers={'Location': '/must-not-follow'})
             else:
-                self.reply(200, {'jsonrpc': '2.0', 'id': request['id'],
+                self.reply(200, {'jsonrpc': '2.0', 'id': rpc_id(request),
                                 'result': {'content': [{'type': 'text', 'text': 'pong'}]}})
         else:
             raise AssertionError('unexpected method')

@@ -9,15 +9,15 @@
     "sync": "cap sync"
   },
   "dependencies": {
-    "@capacitor/core": "8.6.2",
+    "@capacitor/core": "8.6.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "@s3rch/forum-ui": "file:vendor/s3rch-forum-ui"
   },
   "devDependencies": {
-    "@capacitor/android": "8.6.2",
-    "@capacitor/cli": "8.6.2",
-    "@capacitor/ios": "8.6.2",
+    "@capacitor/android": "8.6.3",
+    "@capacitor/cli": "8.6.3",
+    "@capacitor/ios": "8.6.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.0",
     "typescript": "^5.9.0",

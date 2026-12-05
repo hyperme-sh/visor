@@ -69,6 +69,17 @@ class CohortReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "physical_device_unavailable"):
             cohort_report.report(item)
 
+    def test_linux_package_versions_keep_their_release_suffix(self):
+        item = record()
+        item["current"]["version"] = "0.3.1-1"
+        item["candidate"]["version"] = "0.3.2~ci." + "c" * 12 + "-1"
+        result = cohort_report.report(item)
+        self.assertEqual(result["current"]["version"], "0.3.1-1")
+        self.assertEqual(result["candidate"]["version"], item["candidate"]["version"])
+        item["candidate"]["version"] = "0.3.2~ci." + "b" * 12 + "-1"
+        with self.assertRaisesRegex(ValueError, "matching its build revision"):
+            cohort_report.report(item)
+
     def test_a_signed_physical_phone_keeps_its_recorded_result(self):
         item = record("android", "physical")
         item["candidate"]["signing"] = "verified"

@@ -59,6 +59,8 @@ def check_build(build, platform):
             raise ValueError("Expected a native mobile version and build number")
         return
     version = build["version"]
+    if platform == "linux":
+        version = re.sub(r"-[0-9]+$", "", version)
     suffix = "~ci." + build["revision"][:12]
     if build["channel"] in ("ci", "test"):
         version = version.removesuffix(suffix)

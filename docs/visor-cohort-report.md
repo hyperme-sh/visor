@@ -28,6 +28,7 @@ A build object contains `channel` (`ci`, `test` or `production`), the exact
 `version`, the full source `revision`, the download's `digest` prefixed with
 `sha256:`, and `signing` (`verified`, `unsigned` or `unavailable`). CI and TEST
 desktop packages may use the existing `~ci.<12-character revision>` suffix.
+Keep the Linux package release suffix too, as in `0.3.1~ci.123456789abc-1`.
 Mobile records use the installed app's version and include its
 `build_number` as a string.
 

@@ -44,6 +44,10 @@ error categories and request-scoped upstream attribution. See
 [configuration and privacy](crash-reporting.md); unit and mocked-collector
 contracts cover the reporting boundary.
 
+[Visor #308](https://github.com/hyperme-sh/visor/issues/308) uses the
+[canary cohort result contract](visor-cohort-report.md) for exact client builds,
+compatibility and transition results. Infra owns the registered cohort runs.
+
 Infra owns all fixture setup, readiness and teardown. The registered Linux lanes
 are listed in [nightly CI](nightly-ci.md); missing display prerequisites fail
 setup. Dedicated native desktop and ARM64 nightly runners must be provisioned

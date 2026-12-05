@@ -148,7 +148,10 @@ try {
     $listener.Start()
     $port = $listener.LocalEndpoint.Port
     $listener.Stop()
-    $codeProcess = Start-Process -FilePath $executable -PassThru -ArgumentList @(
+    # Remote SSH puts its install lock in the process temporary directory.
+    $codeTemp = Join-Path $fixture "code-temp"
+    New-Item -ItemType Directory -Path $codeTemp | Out-Null
+    $codeProcess = Start-Process -FilePath $executable -PassThru -Environment @{ TEMP = $codeTemp; TMP = $codeTemp } -ArgumentList @(
         ('--user-data-dir="{0}"' -f $userData), ('--extensions-dir="{0}"' -f $extensions),
         '--remote-debugging-address=127.0.0.1', "--remote-debugging-port=$port",
         '--skip-welcome', '--skip-release-notes', '--locale=en-US', '--disable-gpu',

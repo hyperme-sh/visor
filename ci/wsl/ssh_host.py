@@ -193,11 +193,14 @@ def authority_server(authority):
         "-subj", "/CN=visor-ssh-ci", "-addext", "subjectAltName=IP:127.0.0.1",
         "-out", ca, "-keyout", key, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     run("update-ca-certificates", stdout=subprocess.DEVNULL)
-    with http.server.HTTPServer(("127.0.0.1", 0), PlaneHandler) as server:
+    with http.server.HTTPServer(("127.0.0.1", 0), PlaneHandler, bind_and_activate=False) as server:
         server.authority = authority
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(ca, key)
         server.socket = tls.wrap_socket(server.socket, server_side=True)
+        server.server_bind()
+        server.server_activate()
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:

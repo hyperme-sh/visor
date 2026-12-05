@@ -119,7 +119,8 @@ fn read_at(
     live: impl Fn() -> bool,
 ) -> Result<Value, Error> {
     let token = credential(secret).ok_or(Error::Revoked)?;
-    let client = client(socket)?;
+    // The public broker is HTTPS-only. Only the loopback fixture in tests uses HTTP.
+    let client = client(socket, !cfg!(test) || origin == ORIGIN)?;
     resolve(
         selected,
         requested,
@@ -130,8 +131,9 @@ fn read_at(
     )
 }
 
-fn client(socket: Option<PathBuf>) -> Result<reqwest::blocking::Client, Error> {
+fn client(socket: Option<PathBuf>, https_only: bool) -> Result<reqwest::blocking::Client, Error> {
     let builder = reqwest::blocking::Client::builder()
+        .https_only(https_only)
         .timeout(REQUEST_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
@@ -418,7 +420,7 @@ mod tests {
             assert!(headers.contains(&format!("authorization: bearer {TOKEN}\r\n")));
             stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://example.test/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
         });
-        let client = client(Some(socket.clone())).unwrap();
+        let client = client(Some(socket.clone()), false).unwrap();
         // Use HTTP for this socket fixture. Live requests use the fixed TLS origin.
         assert_eq!(
             request(&client, "http://api.example.test", "/user", Some(TOKEN)),

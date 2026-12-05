@@ -218,7 +218,7 @@ mod tests {
             "private-path",
             "private-query",
         ] {
-            assert!(!before.to_string().contains(secret), "leaked {secret}");
+            assert!(!before.to_string().contains(secret), "server metadata exposed a private field");
         }
         let mut trust = TrustStore::default();
         let after = edit(&dir, &mut trust, save(&dir, json!({"enabled":false}))).unwrap();

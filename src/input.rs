@@ -243,8 +243,8 @@ pub fn scroll_tick_count(dx: i32, dy: i32) -> Option<usize> {
 }
 
 pub fn scroll_steps(x: i32, y: i32, dx: i32, dy: i32) -> Option<Vec<PointerStep>> {
-    let count = scroll_tick_count(dx, dy)?;
-    let mut steps = Vec::with_capacity(count + 1);
+    scroll_tick_count(dx, dy)?;
+    let mut steps = Vec::new();
     steps.push(PointerStep::Move { x, y });
     for (delta, negative, positive) in [
         (dx, ScrollDirection::Left, ScrollDirection::Right),

@@ -168,8 +168,9 @@ For each supported platform, perform and record these cases:
 Use a local, auditable stdio fixture for process counts and a local HTTP fixture
 for negotiated session cleanup. Do not put real credentials, full endpoints,
 private headers, environment values or tool payloads into the report. The Linux
-fixture server in `ci/display/mcp-discovery.py --server <event-file>` is reusable
-with Python on native systems; its X11/Unix-socket driver is Linux-only. Native
+fixture server in `ci/display/mcp-discovery.py --server` is reusable
+with Python on native systems; it writes a fixed-name event file under
+`VISOR_FIXTURE_DIR`. Its X11/Unix-socket driver is Linux-only. Native
 transport adapters and focused-app fixtures must exercise the actual native
 runtime, not emulate it with Linux or a mocked identity provider.
 

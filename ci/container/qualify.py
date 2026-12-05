@@ -6,28 +6,28 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import shlex
 import subprocess
 import time
 
 
-def pattern(expression):
-    def parse(value):
-        match = re.fullmatch(expression, value)
-        if match is None:
-            raise argparse.ArgumentTypeError('invalid value')
-        return match.group(0)
-    return parse
+PROJECT_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789_-"
+IMAGE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/:@-"
+
+
+def token(value, alphabet, pattern):
+    """Return a string built only from the fixed alphabet after a pattern check."""
+    if not re.fullmatch(pattern, value):
+        raise argparse.ArgumentTypeError('invalid value')
+    return "".join(alphabet[alphabet.index(ch)] for ch in value)
 
 
 parser = argparse.ArgumentParser()
-parser.add_argument('project', type=pattern(r'[a-z0-9][a-z0-9_-]{0,62}'))
-parser.add_argument('--image', required=True, type=pattern(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}'))
+parser.add_argument('project', type=lambda v: token(v, PROJECT_CHARS, r'[a-z0-9][a-z0-9_-]{0,62}'))
+parser.add_argument('--image', required=True, type=lambda v: token(v, IMAGE_CHARS, r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}'))
 parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
-# Both values already match a strict pattern, which shlex.quote leaves unchanged.
-project = shlex.quote(args.project)
-image = shlex.quote(args.image)
+project = args.project
+image = args.image
 args.output.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[2]
 compose = ['docker', 'compose', '-p', project, '-f', str(root/'container/compose.yaml')]

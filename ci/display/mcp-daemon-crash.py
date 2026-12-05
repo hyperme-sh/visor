@@ -12,7 +12,11 @@ import threading
 import time
 
 
-def server(marker):
+def server(name):
+    root = Path(os.environ['VISOR_FIXTURE_DIR']).resolve()
+    marker = {'events': root / 'events'}[name]
+    if not marker.resolve().is_relative_to(root):
+        raise SystemExit('fixture path escaped VISOR_FIXTURE_DIR')
     with open(marker, 'a') as audit:
         def event(value):
             audit.write(value + '\n')
@@ -91,7 +95,8 @@ if phase == 'before':
     profiles.write_text(json.dumps({'active': 'default', 'profiles': {
         'default': {'servers': []}, profile: {'servers': ['fixture']}}}))
     source.write_text(json.dumps({'mcpServers': {'fixture': {'command': sys.executable,
-        'args': [str(Path(__file__).resolve()), '--server', str(marker)]}}}))
+        'args': [str(Path(__file__).resolve()), '--server', 'events'],
+        'env': {'VISOR_FIXTURE_DIR': str(scratch)}}}}))
     preview = request(True, 'POST', '/mcp/discovery', {'profile': profile, 'project_path': str(source)})
     request(True, 'POST', '/mcp/trust', {'action': 'approve', 'review_id': preview['review_id']}, 204)
     assert not marker.exists()

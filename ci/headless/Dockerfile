@@ -109,4 +109,6 @@ USER 1000:1000
 RUN bash --version && git --version && shellcheck --version
 
 FROM scratch AS artifacts
+# Export-only stage; nothing runs here, so name the unprivileged user anyway.
+USER 1000:1000
 COPY --from=build /output/ /

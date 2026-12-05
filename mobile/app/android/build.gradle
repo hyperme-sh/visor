@@ -6,6 +6,7 @@ buildscript {
         google()
         mavenCentral()
     }
+    configurations.classpath { resolutionStrategy.activateDependencyLocking() }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.13.0'
         classpath 'com.google.gms:google-services:4.6.0'
@@ -16,6 +17,13 @@ buildscript {
 }
 
 apply from: "variables.gradle"
+
+// Lockfiles are committed for the root and :app. Capacitor-generated modules are not locked.
+allprojects {
+    if (path == ':' || path == ':app') {
+        dependencyLocking { lockAllConfigurations() }
+    }
+}
 
 allprojects {
     repositories {

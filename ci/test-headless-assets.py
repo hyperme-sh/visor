@@ -51,13 +51,13 @@ class AssetContracts(unittest.TestCase):
             self.assertIn(f"architecture={arch}\n", metadata)
             self.assertIn(f"conductor={CONDUCTOR_TAG}\n", metadata)
 
-    def test_older_bundles_with_conductor_commit_are_still_accepted(self):
+    def test_raw_conductor_commits_are_rejected_even_when_both_bundles_match(self):
         for arch in assets.ARCHES:
             source = self.bundles / arch
             path = source / "build.txt"
             path.write_text(path.read_text().replace(CONDUCTOR_TAG, "b" * 40))
             self.manifest(source)
-        assets.assemble(self.dist, self.bundles, REVISION)
+        self.rejects_without_changing_desktop()
 
     def test_tampered_package_is_rejected(self):
         (self.bundles / "aarch64" / "hypermesh-visor-headless-aarch64.apk").write_bytes(b"tampered")

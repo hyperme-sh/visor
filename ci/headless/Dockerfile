@@ -1,11 +1,14 @@
 # Debian profile shares the stock distribution baseline used by container/Dockerfile.
 ARG CLOUD_BASE=debian:trixie-slim
-# Native, static Conductor built from the same verified source as desktop packages.
+ARG CONDUCTOR_TAG=v0.1.0
+# Native, static Conductor built from a verified release source archive.
 FROM golang:1.27.4-alpine AS conductor
+ARG CONDUCTOR_TAG
 RUN apk add --no-cache curl
 WORKDIR /source
-RUN curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location https://codeload.github.com/hyperme-sh/conductor/tar.gz/72cd70d2c8e9e518c6c4e1319292791a73913b0e -o source.tar.gz && \
-    echo '9ad4e35acbc4108b6f99ae47c6bf9af433c463485d7c35502b39ed873a3da4ef  source.tar.gz' | sha256sum -c - && \
+RUN curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+      "https://codeload.github.com/hyperme-sh/conductor/tar.gz/refs/tags/${CONDUCTOR_TAG}" -o source.tar.gz && \
+    echo 'ce419c068184456bc4301482b523680eea717c4286ce9712630d3cd9cfe9ea5c  source.tar.gz' | sha256sum -c - && \
     tar xzf source.tar.gz --strip-components=1 && \
     CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -o /conductor ./cmd/conductor && \
     /conductor help | grep -F capability-review
@@ -42,8 +45,9 @@ RUN cargo test --locked -p hypermesh-session --no-default-features --lib && \
     cargo build --release --locked -p hypermesh-visor --no-default-features --features headless
 RUN readelf -l target/release/hypermesh-visor > /tmp/program-headers && ! grep -q INTERP /tmp/program-headers
 ARG SOURCE_REVISION
+ARG CONDUCTOR_TAG
 RUN readelf -l /bundle/conductor > /tmp/conductor-headers && ! grep -q INTERP /tmp/conductor-headers
-RUN EXPECTED_ARCH="$EXPECTED_ARCH" SOURCE_REVISION="$SOURCE_REVISION" sh packaging/headless/package.sh
+RUN EXPECTED_ARCH="$EXPECTED_ARCH" SOURCE_REVISION="$SOURCE_REVISION" CONDUCTOR_TAG="$CONDUCTOR_TAG" sh packaging/headless/package.sh
 # Optional runtime target; retains no compiler, desktop or D-Bus packages.
 FROM alpine:3.24 AS runtime
 COPY --from=build /output/*.apk /tmp/

@@ -47,10 +47,10 @@ def assemble(dist, bundles, revision):
             raise ValueError("invalid bundle metadata")
         if metadata["visor"] != revision or metadata["architecture"] != arch:
             raise ValueError("bundle source or architecture mismatch")
-        if not re.fullmatch(r"[0-9a-f]{40}", metadata["conductor"]):
-            raise ValueError("missing Conductor source revision")
+        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", metadata["conductor"]):
+            raise ValueError("expected a Conductor version tag")
         if conductor is not None and metadata["conductor"] != conductor:
-            raise ValueError("Conductor revisions differ between architectures")
+            raise ValueError("Conductor version tags differ between architectures")
         conductor = metadata["conductor"]
         copies.extend((source / name, dist / name) for name in sorted(names))
         copies.append((source / "build.txt", dist / f"hypermesh-visor-headless-{arch}-build.txt"))

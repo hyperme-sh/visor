@@ -17,7 +17,9 @@ import time
 
 # Fixture files live in VISOR_FIXTURE_DIR and are selected by these fixed names only.
 FIXTURE_FILES = {name: name for name in (
-    "events", "server-events", "secondary-events", "window-1", "window-2")}
+    "events", "server-events", "secondary-events", "window-1", "window-2",
+    "user-winner", "selected-winner", "ambient-unselected", "user-disabled",
+    "selected-shadowed", "selected-enabled-shadowed", "selected-excluded")}
 
 
 def fixture_file(name):

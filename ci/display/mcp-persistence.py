@@ -64,8 +64,8 @@ if phase == 'prepare':
     profiles.write_text(json.dumps({'active': 'default', 'profiles': {
         'default': {'servers': []}, profile: {'servers': ['fixture']}}}))
     source.write_text(json.dumps({'mcpServers': {'fixture': {'command': sys.executable,
-        'args': [str(Path(__file__).with_name('mcp-discovery.py').resolve()), '--server', str(marker)],
-        'env': {'PRIVATE_TEST_VALUE': sentinel}}}}))
+        'args': [str(Path(__file__).with_name('mcp-discovery.py').resolve()), '--server', marker.name],
+        'env': {'PRIVATE_TEST_VALUE': sentinel, 'VISOR_FIXTURE_DIR': str(scratch)}}}}))
     approve()
     attach()
 elif phase == 'unchanged':

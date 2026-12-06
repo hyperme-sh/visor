@@ -3,24 +3,17 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
-import tempfile
-from pathlib import Path
 
-WORK_ROOTS = (os.environ.get("RUNNER_TEMP"), tempfile.gettempdir(), os.getcwd())
-
-
-def confined(value, *roots):
-    """Resolve a CLI path and require it to sit under one of the allowed roots."""
-    path = os.path.realpath(value)
-    for root in roots:
-        if root and os.path.commonpath([path, os.path.realpath(root)]) == os.path.realpath(root):
-            return path
-    raise ValueError("path is outside the allowed directories")
+ARCHIVE_NAMES = {
+    "amd64": "visor-container-amd64.tar.gz",
+    "arm64": "visor-container-arm64.tar.gz",
+}
 
 
 def validate(image, architecture, revision):
-    if architecture not in {"amd64", "arm64"}:
+    if architecture not in ARCHIVE_NAMES:
         raise ValueError("unsupported architecture")
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("source revision must be a full commit")
@@ -44,18 +37,20 @@ def validate(image, architecture, revision):
 
 
 def main():
-    inspect_path, archive_path, architecture, revision, output = sys.argv[1:]
-    inspect_path, archive_path, output = (
-        confined(path, *WORK_ROOTS) for path in (inspect_path, archive_path, output))
-    images = json.loads(Path(inspect_path).read_text())
+    architecture, revision = sys.argv[1:]
+    images = json.load(sys.stdin)
     if not isinstance(images, list) or len(images) != 1:
         raise ValueError("expected exactly one image")
     manifest = validate(images[0], architecture, revision)
-    archive = Path(archive_path)
-    with archive.open("rb") as stream:
+    archive = ARCHIVE_NAMES[architecture]
+    fd = os.open(archive, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("expected a regular image archive")
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    manifest["archive"] = {"name": archive.name, "sha256": digest, "bytes": archive.stat().st_size}
-    Path(output).write_text(json.dumps(manifest, indent=2) + "\n")
+    manifest["archive"] = {"name": archive, "sha256": digest, "bytes": info.st_size}
+    print(json.dumps(manifest, indent=2))
 
 
 if __name__ == "__main__":

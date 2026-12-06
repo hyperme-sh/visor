@@ -1,4 +1,10 @@
 import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from image_manifest import validate
 
@@ -41,6 +47,31 @@ class ManifestContract(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate(image, "arm64", REVISION)
 
+
+    def test_cli_hashes_only_the_fixed_archive_and_refuses_links(self):
+        script = Path(__file__).resolve().with_name("image_manifest.py")
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            archive = directory / "visor-container-arm64.tar.gz"
+            archive.write_bytes(b"synthetic archive")
+
+            def manifest():
+                return subprocess.run(
+                    [sys.executable, str(script), "arm64", REVISION],
+                    cwd=directory, input=json.dumps([IMAGE]), capture_output=True, text=True,
+                )
+
+            result = manifest()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["archive"], {
+                "name": archive.name,
+                "sha256": hashlib.sha256(b"synthetic archive").hexdigest(),
+                "bytes": len(b"synthetic archive"),
+            })
+            target = directory / "different-file"
+            archive.rename(target)
+            archive.symlink_to(target)
+            self.assertNotEqual(manifest().returncode, 0)
 
 if __name__ == "__main__":
     unittest.main()

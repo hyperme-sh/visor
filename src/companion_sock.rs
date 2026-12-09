@@ -171,7 +171,7 @@ pub async fn bind_named(dir: &Path, name: &str) -> io::Result<UnixListener> {
             "visor already running",
         ));
     }
-    match fs::remove_file(&path) {
+    match tokio::fs::remove_file(&path).await {
         Ok(()) => {}
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
         Err(err) => return Err(err),

@@ -1395,7 +1395,7 @@ pub async fn serve_until(
     let _ = std::io::Write::flush(&mut std::io::stdout());
     spawn_companion_watch(Arc::clone(&state));
     // Older builds wrote this name under the config dir. It is not a credential.
-    let _ = std::fs::remove_file(state.mcp_dir.join("companion.token"));
+    let _ = tokio::fs::remove_file(state.mcp_dir.join("companion.token")).await;
     // One stop flag for every listener. The first one to finish cancels the
     // rest, then close_all runs, then the others have the shutdown deadline.
     let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);

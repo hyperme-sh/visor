@@ -2,7 +2,7 @@
 set -euo pipefail
 
 apk=$(realpath "${1:?Pass the unsigned Visor release APK}")
-test -f "$apk"
+[[ -f "$apk" ]]
 work=$(mktemp -d "${RUNNER_TEMP:?Use the CI temporary directory}/visor-android-footer.XXXXXX")
 export ANDROID_AVD_HOME="$work"
 sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
@@ -43,7 +43,7 @@ for ((attempt=0; attempt<90; attempt++)); do
   if [[ $("${adb[@]}" shell getprop sys.boot_completed) == 1 ]]; then break; fi
   sleep 2
 done
-test "$("${adb[@]}" shell getprop sys.boot_completed)" = 1
+[[ "$("${adb[@]}" shell getprop sys.boot_completed)" == 1 ]]
 "${adb[@]}" shell getprop ro.product.cpu.abilist | grep -Eq '(^|,)arm64-v8a(,|$)'
 "${adb[@]}" shell input keyevent KEYCODE_WAKEUP
 "${adb[@]}" shell wm dismiss-keyguard
@@ -59,7 +59,7 @@ keytool -genkeypair -keystore "$work/ci.p12" -storepass android -keypass android
 metadata=$("${adb[@]}" shell dumpsys package "$package")
 version=$(sed -n 's/^[[:blank:]]*versionName=\([^[:space:]][^[:space:]]*\)$/\1/p' <<< "$metadata")
 build=$(sed -n 's/^[[:blank:]]*versionCode=\([0-9][0-9]*\) .*/\1/p' <<< "$metadata")
-test -n "$version"
+[[ -n "$version" ]]
 [[ "$build" =~ ^[0-9]+$ ]]
 expected="Version $version · Build $build"
 

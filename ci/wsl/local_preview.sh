@@ -6,18 +6,18 @@ owner=
 editor=
 cleanup() {
     result=$?
-    if [ "$result" -ne 0 ]; then
+    if [[ "$result" -ne 0 ]]; then
         tail -35 "$base/owner.log" "$base/editor.log" 2>/dev/null || true
     fi
-    if [ -n "$editor" ]; then kill "$editor" 2>/dev/null || true; fi
-    if [ -n "$owner" ]; then kill "$owner" 2>/dev/null || true; fi
+    if [[ -n "$editor" ]]; then kill "$editor" 2>/dev/null || true; fi
+    if [[ -n "$owner" ]]; then kill "$owner" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
 
 VISOR_FIXTURE_PREVIEW=local python3 "$install/task.py" >"$base/owner.log" 2>&1 &
 owner=$!
 for _ in {1..60}; do
-    test ! -s "$base/case.json" || break
+    [[ ! -s "$base/case.json" ]] || break
     kill -0 "$owner"
     sleep .5
 done

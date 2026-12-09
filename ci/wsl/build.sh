@@ -6,7 +6,7 @@ stage=$(mktemp -d)
 container=
 image="visor-wsl-fixture:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 cleanup() {
-    if [ -n "$container" ]; then docker rm "$container"; fi
+    if [[ -n "$container" ]]; then docker rm "$container"; fi
     docker image rm "$image" >/dev/null 2>&1 || true
     rm -rf -- "$stage"
 }

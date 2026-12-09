@@ -53,7 +53,8 @@ result = subprocess.run(['bash', '-eu', '-c', readiness + "\nxorg_failure privat
                         text=True, capture_output=True)
 assert result.returncode == 2 and not result.stderr
 # Reproduce an exited /proc entry with the actual cleanup read expression.
-read = re.search(r"cmd=\$\(tr .*?/proc/\$pid/cmdline.*?\)", source).group()
+read = next(line.strip() for line in source.splitlines()
+            if line.strip().startswith("cmd=$(tr ") and '"/proc/$pid/cmdline"' in line)
 result = subprocess.run(['bash', '-eu', '-c', 'pid=999999999\n'+read],
                         text=True, capture_output=True)
 assert result.returncode == 0 and not result.stderr

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 case "$EXPECTED_ARCH" in
-    amd64) test "$(uname -m)" = x86_64 ;;
-    arm64) test "$(uname -m)" = aarch64 ;;
+    amd64) [[ "$(uname -m)" == x86_64 ]] ;;
+    arm64) [[ "$(uname -m)" == aarch64 ]] ;;
     *) exit 2 ;;
 esac
 if [[ $# == 1 && "$1" == visor-container:ci ]]; then
@@ -20,7 +20,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-test "$(docker image inspect --format '{{.Architecture}}' "$VISOR_IMAGE")" = "$EXPECTED_ARCH"
+[[ "$(docker image inspect --format '{{.Architecture}}' "$VISOR_IMAGE")" == "$EXPECTED_ARCH" ]]
 revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$VISOR_IMAGE")"
 [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
 printf 'Visor image %s %s from %s\n' "$EXPECTED_ARCH" "$VISOR_IMAGE" "$revision"
@@ -29,7 +29,7 @@ if ! "${compose[@]}" up -d --pull never --wait --wait-timeout 90 writer; then
     exit 1
 fi
 id="$("${compose[@]}" ps -q writer)"
-test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$id")" = none
+[[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$id")" == none ]]
 docker inspect --format 'Network={{.HostConfig.NetworkMode}} ReadOnly={{.HostConfig.ReadonlyRootfs}} CapDrop={{json .HostConfig.CapDrop}} SecurityOpt={{json .HostConfig.SecurityOpt}} AppArmor={{.AppArmorProfile}}' "$id"
 "${compose[@]}" exec -T writer python3 - < ci/container/published-github-issue-probe.py
 
@@ -49,7 +49,7 @@ for line in sys.stdin:
     if row.get("reason") == "compiler-artifact" and row.get("executable") and row["target"].get("kind") == ["lib"]:
         print(row["executable"])
 ' > "$scratch/test-binary"
-test "$(wc -l < "$scratch/test-binary")" = 1
+[[ "$(wc -l < "$scratch/test-binary")" == 1 ]]
 read -r binary < "$scratch/test-binary"
 helper=/home/bot/.local/state/hypermesh/plugin-ci-contract
 "${compose[@]}" exec -T writer sh -ec 'umask 077; cat > "$1"; chmod 0700 "$1"' sh "$helper" < "$binary"

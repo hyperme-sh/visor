@@ -27,8 +27,8 @@ xcrun simctl install "$device" "$app"
 installed=$(xcrun simctl get_app_container "$device" "$bundle_id" app)
 version=$(plutil -extract CFBundleShortVersionString raw "$installed/Info.plist")
 build=$(plutil -extract CFBundleVersion raw "$installed/Info.plist")
-test -n "$version"
-test -n "$build"
+[[ -n "$version" ]]
+[[ -n "$build" ]]
 export TEST_RUNNER_VISOR_APP_ID="$bundle_id"
 export TEST_RUNNER_VISOR_EXPECTED_FOOTER="Version $version · Build $build"
 

@@ -141,7 +141,7 @@ jobs:
           $hash = (Get-FileHash (Join-Path $downloads $archive) -Algorithm SHA256).Hash.ToLowerInvariant()
           $manifest += "$hash *$archive"
           $manifest | Set-Content (Join-Path $downloads 'SHA256SUMS') -Encoding ascii
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visor-desktop-release-windows-${{ matrix.arch }}
           retention-days: 2
@@ -204,7 +204,7 @@ jobs:
         env:
           TMPDIR: /tmp
         run: cargo test --locked --workspace
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visor-desktop-release-macos-${{ matrix.arch }}
           retention-days: 2
@@ -226,7 +226,7 @@ jobs:
           path: candidates
       - name: Verify architecture-specific assets and source revisions
         run: python3 ci/assemble-desktop-assets.py desktop candidates "$GITHUB_SHA"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: visor-desktop-downloads

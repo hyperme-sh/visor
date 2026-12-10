@@ -79,7 +79,7 @@ jobs:
         run: bash packaging/package.sh
 
       - name: Upload packages
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7
         with:
           name: hypermesh-visor-linux
           path: dist/*
@@ -153,7 +153,7 @@ jobs:
 
       - name: Upload qualification evidence
         if: always()
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7
         with:
           name: installed-x11-${{ matrix.asset }}-${{ github.sha }}
           path: |
@@ -167,7 +167,7 @@ jobs:
 
       - name: Upload failure diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7
         with:
           name: installed-x11-failure-${{ matrix.asset }}-${{ github.sha }}
           path: display-logs/

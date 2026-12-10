@@ -92,7 +92,7 @@ jobs:
       - name: Assemble the disposable desktop fixtures
         run: bash ci/wsl/build.sh .ci-fixtures/wsl-editor "$RUNNER_TEMP"
       - id: wsl_fixture
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visor-wsl-fixture
           path: ${{ runner.temp }}/visor-wsl.tar
@@ -174,7 +174,7 @@ jobs:
           $clientHash = (Get-FileHash target/debug/hypermesh-desktop-mcp-client.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$clientHash *hypermesh-desktop-mcp-client.exe" | Set-Content target/debug/hypermesh-desktop-mcp-client.exe.sha256 -Encoding ascii
           git rev-parse HEAD | Set-Content target/debug/inverse-client-source-revision.txt -Encoding ascii
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.os == 'windows-latest'
         with:
           name: windows-inverse-mcp-client
@@ -272,7 +272,7 @@ jobs:
             mobile/core/target/aarch64-apple-ios-sim/release/libhypermesh_visor_mobile.a \
             "$RUNNER_TEMP/mobile-apple-metadata.json" \
             "$RUNNER_TEMP/mobile-apple/hypermesh-visor-mobile-ios-arm64.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.os == 'macos-latest'
         with:
           name: mobile-ios-arm64
@@ -317,7 +317,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
           gradle --no-daemon -p mobile/android/tunnel test assembleRelease
           test -n "$(find mobile/android/tunnel/build/test-results -name 'TEST-sh.hyperme.visor.mobile.tunnel.TunnelMonitorTest.xml' -print -quit)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.os == 'ubuntu-latest'
         with:
           name: mobile-android-tunnel
@@ -355,7 +355,7 @@ jobs:
           python3 -m unittest discover -s mobile/android -p test_consumer.py
           python3 mobile/android/check_consumer.py "$apk" "$VISOR_MOBILE_AAR"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.os == 'ubuntu-latest'
         with:
           name: mobile-android-arm64

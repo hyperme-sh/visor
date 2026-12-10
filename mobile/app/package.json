@@ -9,7 +9,7 @@
     "sync": "cap sync"
   },
   "dependencies": {
-    "@capacitor/core": "8.6.3",
+    "@capacitor/core": "9.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "@s3rch/forum-ui": "file:vendor/s3rch-forum-ui"

@@ -62,7 +62,7 @@ ureq = { version = "2.12", default-features = false, features = ["tls"] }
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = { version = "1", features = ["derive"] }
-jsonschema = { version = "0.58.6", default-features = false }
+jsonschema = { version = "0.64.1", default-features = false }
 
 [dev-dependencies]
 http = "1"

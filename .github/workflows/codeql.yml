@@ -113,7 +113,7 @@ jobs:
           test -n "$(find mobile/android/tunnel/build/test-results -name 'TEST-sh.hyperme.visor.mobile.tunnel.TunnelMonitorTest.xml' -print -quit)"
           gradle -p mobile/android/consumer "${trace_flags[@]}" compileReleaseKotlin
           printf 'VISOR_MOBILE_AAR=%s\nVISOR_TUNNEL_AAR=%s\n' "$VISOR_MOBILE_AAR" "$VISOR_TUNNEL_AAR" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.language == 'java-kotlin'
         with:
           node-version: '24'

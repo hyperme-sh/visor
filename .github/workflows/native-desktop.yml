@@ -41,7 +41,7 @@ jobs:
         if: ${{ !cancelled() && inputs.wsl_fixture && steps.wsl_artifact.outcome == 'success' }}
         timeout-minutes: 14
         run: ./ci/wsl/qualify.ps1 -RemoteSsh -Preview
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
       - name: Native desktop fixture contracts
@@ -68,7 +68,7 @@ jobs:
         run: cargo rustc --locked --lib --crate-type cdylib
       - name: Native engine protocol contracts
         run: cargo test --locked --manifest-path ci/native-engine/Cargo.toml
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6

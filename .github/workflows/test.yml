@@ -85,7 +85,7 @@ jobs:
           ref: 7545fc2eded4429a2bfa14fdc9b44f8a5f3a6663
           path: .ci-fixtures/wsl-conductor
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.5'
           cache: false
@@ -372,7 +372,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         if: matrix.os == 'macos-latest'
         with:
           go-version: '1.25.x'
@@ -415,7 +415,7 @@ jobs:
         working-directory: mobile/app
         timeout-minutes: 15
         run: bash test-android-footer.sh android/app/build/outputs/apk/release/app-release-unsigned.apk
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         if: matrix.os == 'windows-latest'
         with:
           go-version-file: third_party/hypermesh-cli/go.mod
@@ -459,7 +459,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: third_party/hypermesh-cli/go.mod
           cache: false
@@ -494,7 +494,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: '1.25.x'
           cache: false

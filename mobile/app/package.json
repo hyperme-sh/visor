@@ -9,19 +9,19 @@
     "sync": "cap sync"
   },
   "dependencies": {
-    "@capacitor/core": "9.2.0",
+    "@capacitor/core": "8.7.1",
+    "@s3rch/forum-ui": "file:vendor/s3rch-forum-ui",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "@s3rch/forum-ui": "file:vendor/s3rch-forum-ui"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@capacitor/android": "8.6.3",
-    "@capacitor/cli": "8.6.3",
+    "@capacitor/android": "8.7.1",
+    "@capacitor/cli": "8.7.1",
     "@capacitor/ios": "8.6.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.0",
     "typescript": "^5.9.0",
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vitest": "^5.1.2"
   },
   "overrides": {

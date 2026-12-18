@@ -41,7 +41,7 @@ jobs:
         if: ${{ !cancelled() && inputs.wsl_fixture && steps.wsl_artifact.outcome == 'success' }}
         timeout-minutes: 14
         run: ./ci/wsl/qualify.ps1 -RemoteSsh -Preview
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
       - name: Native desktop fixture contracts
@@ -68,10 +68,10 @@ jobs:
         run: cargo rustc --locked --lib --crate-type cdylib
       - name: Native engine protocol contracts
         run: cargo test --locked --manifest-path ci/native-engine/Cargo.toml
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: native/windows/launcher/go.mod
           architecture: ${{ matrix.arch }}
@@ -141,7 +141,7 @@ jobs:
           $hash = (Get-FileHash (Join-Path $downloads $archive) -Algorithm SHA256).Hash.ToLowerInvariant()
           $manifest += "$hash *$archive"
           $manifest | Set-Content (Join-Path $downloads 'SHA256SUMS') -Encoding ascii
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visor-desktop-release-windows-${{ matrix.arch }}
           retention-days: 2
@@ -168,7 +168,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.25.x'
           cache: false
@@ -204,7 +204,7 @@ jobs:
         env:
           TMPDIR: /tmp
         run: cargo test --locked --workspace
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visor-desktop-release-macos-${{ matrix.arch }}
           retention-days: 2
@@ -226,7 +226,7 @@ jobs:
           path: candidates
       - name: Verify architecture-specific assets and source revisions
         run: python3 ci/assemble-desktop-assets.py desktop candidates "$GITHUB_SHA"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: visor-desktop-downloads

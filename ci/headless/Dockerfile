@@ -2,7 +2,7 @@
 ARG CLOUD_BASE=debian:trixie-slim
 ARG CONDUCTOR_TAG=v0.1.0
 # Native, static Conductor built from a verified release source archive.
-FROM golang:1.27.4-alpine AS conductor
+FROM golang:1.27.5-alpine AS conductor
 ARG CONDUCTOR_TAG
 RUN apk add --no-cache curl
 WORKDIR /source
@@ -12,9 +12,9 @@ RUN curl --fail --silent --show-error --location --proto '=https' --proto-redir 
     tar xzf source.tar.gz --strip-components=1 && \
     CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -o /conductor ./cmd/conductor && \
     /conductor help | grep -F capability-review
-FROM ghcr.io/goreleaser/nfpm:v2.49.0 AS nfpm
+FROM ghcr.io/goreleaser/nfpm:v2.49.2 AS nfpm
 # Native musl unit/build lane; no emulation or desktop processes.
-FROM rust:1.100.0-alpine3.22 AS build
+FROM rust:1.100.1-alpine3.22 AS build
 ARG EXPECTED_ARCH
 RUN test "$(uname -m)" = "$EXPECTED_ARCH" && rustc -vV | grep "host: ${EXPECTED_ARCH}-unknown-linux-musl"
 RUN apk add --no-cache build-base python3
@@ -49,7 +49,7 @@ ARG CONDUCTOR_TAG
 RUN readelf -l /bundle/conductor > /tmp/conductor-headers && ! grep -q INTERP /tmp/conductor-headers
 RUN EXPECTED_ARCH="$EXPECTED_ARCH" SOURCE_REVISION="$SOURCE_REVISION" CONDUCTOR_TAG="$CONDUCTOR_TAG" sh packaging/headless/package.sh
 # Optional runtime target; retains no compiler, desktop or D-Bus packages.
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 COPY --from=build /output/*.apk /tmp/
 RUN apk add --no-cache ca-certificates && apk add --no-network --allow-untrusted /tmp/*.apk && rm /tmp/*.apk && \
     addgroup -g 1000 visor && adduser -D -u 1000 -G visor visor && \

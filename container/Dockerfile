@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 ARG RUNTIME_BASE=debian:trixie-slim
-FROM golang:1.27.4-alpine AS cli
+FROM golang:1.27.5-alpine AS cli
 WORKDIR /cli
 COPY third_party/hypermesh-cli ./
 RUN CGO_ENABLED=0 go test -mod=readonly ./... && \

@@ -48,7 +48,7 @@ jobs:
           umask 077
           openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/github-issue-key.pem"
           openssl pkey -in "$RUNNER_TEMP/github-issue-key.pem" -pubout -out "$RUNNER_TEMP/github-issue-recipient.pem"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: github-issue-recipient-${{ github.run_attempt }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/github-issue-recipient.pem
@@ -81,7 +81,7 @@ jobs:
           install -d -m 0700 "$RUNNER_TEMP/github-issue-envelopes"
           printf '%s' "$AMD64_ENVELOPE" > "$RUNNER_TEMP/github-issue-envelopes/amd64"
           printf '%s' "$ARM64_ENVELOPE" > "$RUNNER_TEMP/github-issue-envelopes/arm64"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: github-issue-envelopes-${{ inputs.receiver }}
           path: ${{ runner.temp }}/github-issue-envelopes/

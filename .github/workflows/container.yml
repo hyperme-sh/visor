@@ -82,7 +82,7 @@ jobs:
           cd "$RUNNER_TEMP/visor-container"
           docker image save visor-container:ci | gzip -1 > "visor-container-$ARCH.tar.gz"
           docker image inspect visor-container:ci | python3 "$GITHUB_WORKSPACE/ci/container/image_manifest.py" "$ARCH" "$SOURCE_REVISION" > manifest.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: visor-container-${{ matrix.arch }}
           path: ${{ runner.temp }}/visor-container/
@@ -116,7 +116,7 @@ jobs:
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
           python3 ci/container/publish_test.py "$RUNNER_TEMP/native-images" "$VISOR_TEST_REPOSITORY" "$SOURCE_REVISION" "$RUNNER_TEMP/container-test-channel.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: container-test-channel
           path: ${{ runner.temp }}/container-test-channel.json

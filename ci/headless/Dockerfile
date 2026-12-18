@@ -12,7 +12,7 @@ RUN curl --fail --silent --show-error --location --proto '=https' --proto-redir 
     tar xzf source.tar.gz --strip-components=1 && \
     CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -o /conductor ./cmd/conductor && \
     /conductor help | grep -F capability-review
-FROM ghcr.io/goreleaser/nfpm:v2.49.1 AS nfpm
+FROM ghcr.io/goreleaser/nfpm:v2.49.2 AS nfpm
 # Native musl unit/build lane; no emulation or desktop processes.
 FROM rust:1.100.1-alpine3.22 AS build
 ARG EXPECTED_ARCH

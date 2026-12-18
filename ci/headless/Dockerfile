@@ -2,7 +2,7 @@
 ARG CLOUD_BASE=debian:trixie-slim
 ARG CONDUCTOR_TAG=v0.1.0
 # Native, static Conductor built from a verified release source archive.
-FROM golang:1.27.4-alpine AS conductor
+FROM golang:1.27.5-alpine AS conductor
 ARG CONDUCTOR_TAG
 RUN apk add --no-cache curl
 WORKDIR /source

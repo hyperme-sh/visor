@@ -499,7 +499,7 @@ mod tests {
             cpu_millis: 1500,
         }
     }
-    const IMAGE: &str = "ghcr.io/hyperme-sh/hypermesh-visor:test";
+    const IMAGE: &str = "ghcr.io/hyperme-sh/hypermesh-visor:latest";
     #[test]
     fn fixed_spec_has_private_scopes_limits_and_no_host_control() {
         let owner = Uuid::new_v4();

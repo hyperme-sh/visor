@@ -58,7 +58,7 @@ bot service requests are made.
 `container/compose.remote.yaml` opts a dedicated private desktop into one local
 startup consent. It has no host devices, host sockets or published ports.
 Registration alone never enables this mode. Set `VISOR_IMAGE` to the moving
-`ghcr.io/hyperme-sh/hypermesh-visor:test` channel, or a verified downloaded image.
+`ghcr.io/hyperme-sh/hypermesh-visor:latest`, `sha-<revision>`, or a verified downloaded image.
 Provide `VISOR_BOT_CONFIG_FILE` and `VISOR_BOT_TOKEN_FILE` as absolute paths to
 files owned by UID 1000 with mode `0600`. Enroll the bot with mode `container`;
 set config `mode` to `container`, `credential_file` to `/run/secrets/bot-token`,

@@ -1,5 +1,5 @@
 x-bot: &bot
-  image: ${VISOR_IMAGE:?Set VISOR_IMAGE to the TEST channel or a verified image reference}
+  image: ${VISOR_IMAGE:?Set VISOR_IMAGE to :latest, sha-<revision>, vX.Y.Z, or a verified archive}
   user: "1000:1000"
   group_add: ["2000"]
   read_only: true

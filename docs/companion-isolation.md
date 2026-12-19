@@ -145,7 +145,7 @@ native desktop and up to three private Linux desktops, with explicit add,
 resume, stop, home-retention and view-only snapshot operations. Native session
 selection continues to use the existing native controls. Additional desktops
 require an already installed local rootful Docker engine and the installed
-`ghcr.io/hyperme-sh/hypermesh-visor:test` image. The manager never installs a
+`ghcr.io/hyperme-sh/hypermesh-visor:latest` image. The manager never installs a
 backend, pulls an image or changes permissions to obtain Docker access.
 Windows, macOS, Wayland, remote Docker and rootless Docker are refused by this
 first runtime adapter.

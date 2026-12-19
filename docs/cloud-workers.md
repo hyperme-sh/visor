@@ -57,8 +57,8 @@ Keep secret values out of cloud-init data and image builds.
 
 For updates, rebuild against the current approved source, base digest and signed
 Debian snapshot. Review the new inventory and verify the candidate archive.
-Replace the disposable worker using the moving TEST channel when operating in
-TEST. For standalone artifacts, keep the last verified archive for rollback
+Replace the disposable worker using `ghcr.io/hyperme-sh/hypermesh-visor:latest`
+or the immutable `sha-<revision>` for that main build when operating in TEST. For standalone artifacts, keep the last verified archive for rollback
 and use the deployment identity and task controls to drain and replace the
 worker. For a Debian package upgrade, stop the service, install the verified
 candidate and start again. Roll back with the earlier verified package and the

@@ -83,13 +83,13 @@ def publish_native(repo, tag, directory, notes):
 
 def verify_image(tested, source):
     image = tested['image']
-    ref = f'{CONTAINER}:test-{source}'
-    if image['source_revision'] != source or image['source_tag'] != ref:
-        raise ValueError('Unexpected Visor TEST image reference')
+    ref = f'{CONTAINER}:sha-{source}'
+    if image['source_revision'] != source or image.get('source_tag', image.get('immutable_tag')) != ref:
+        raise ValueError('Unexpected Visor container image reference')
     descriptor = json.loads(run('docker', 'buildx', 'imagetools', 'inspect',
                                 '--format', '{{json .Manifest}}', ref))
     if descriptor['digest'] != image['registry_digest'] or descriptor['digest'] != tested['digest']:
-        raise ValueError('Visor TEST image no longer matches the signed manifest')
+        raise ValueError('Visor container image no longer matches the signed manifest')
 
 
 def verify_native(repo, tag, source, details):

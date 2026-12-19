@@ -87,7 +87,8 @@ class VisorPromotionTests(unittest.TestCase):
         self.tag = 'v0.3.2'
         self.digest = 'sha256:' + '1' * 64
         self.tested = {'workflow': CONTEXT, 'digest': self.digest, 'image': {
-            'source_revision': SOURCE, 'source_tag': f'ghcr.io/hyperme-sh/hypermesh-visor:test-{SOURCE}',
+            'source_revision': SOURCE,
+            'source_tag': f'ghcr.io/hyperme-sh/hypermesh-visor:sha-{SOURCE}',
             'registry_digest': self.digest,
         }}
 
@@ -97,7 +98,7 @@ class VisorPromotionTests(unittest.TestCase):
         with patch.object(publish, 'run', return_value=json.dumps({'digest': 'changed'})) as docker:
             with self.assertRaisesRegex(ValueError, 'no longer matches'):
                 publish.verify_image(self.tested, SOURCE)
-        self.assertTrue(docker.call_args.args[-1].endswith(':test-' + SOURCE))
+        self.assertTrue(docker.call_args.args[-1].endswith(':sha-' + SOURCE))
 
     def test_refuses_unverified_native_packages_before_editing_latest(self):
         import publish

@@ -283,7 +283,7 @@ impl AppState {
                 let directory = std::env::var_os("HYPERMESH_COMPANION_STATE_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".hypermesh-companions"));
                 if !directory.is_absolute() { return Err(ApiError::bad("Companion state path must be absolute")); }
                 hypermesh_local_storage::create_dir(&directory).map_err(|_| ApiError::unavailable("Private companion storage unavailable"))?;
-                let image = std::env::var("HYPERMESH_COMPANION_IMAGE").unwrap_or_else(|_| "ghcr.io/hyperme-sh/hypermesh-visor:test".to_string());
+                let image = std::env::var("HYPERMESH_COMPANION_IMAGE").unwrap_or_else(|_| "ghcr.io/hyperme-sh/hypermesh-visor:latest".to_string());
                 lock(&self.automation).pause();
                 let native = lock(&self.selected_session).unwrap_or_else(Uuid::new_v4);
                 let runtime = crate::companion_runtime::Runtime::open(&directory, image, native)

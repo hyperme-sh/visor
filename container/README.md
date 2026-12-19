@@ -6,7 +6,7 @@ is exposed. This example gives one bot write access and another read access to a
 bounded local exchange volume.
 
 ```sh
-export VISOR_IMAGE=ghcr.io/hyperme-sh/hypermesh-visor:test
+export VISOR_IMAGE=ghcr.io/hyperme-sh/hypermesh-visor:latest
 docker compose -p visor -f container/compose.yaml pull
 docker compose -p visor -f container/compose.yaml up -d
 
@@ -20,9 +20,9 @@ docker compose -p visor -f container/compose.yaml exec -T reader \
 docker compose -p visor -f container/compose.yaml down
 ```
 
-The TEST channel follows successful main builds. Pull it again before recreating
-a bot to pick up the current build; running containers are not replaced by a
-registry tag update alone. Package visibility and registry authentication follow
+`:latest` follows successful main builds at the current `main` tip. Pull again
+before recreating a bot to pick up the current build; running containers are
+not replaced by a registry tag update alone. Package visibility and registry authentication follow
 the repository package settings. For local development, build
 `docker build -f container/Dockerfile -t visor-container:local .` and set
 `VISOR_IMAGE=visor-container:local`. The daemon's control socket is private to its
@@ -72,7 +72,7 @@ container UID `1000` if they differ. Keep the relay running and start the
 writer with the explicit overlay in a second terminal.
 
 ```sh
-export VISOR_IMAGE=ghcr.io/hyperme-sh/hypermesh-visor:test
+export VISOR_IMAGE=ghcr.io/hyperme-sh/hypermesh-visor:latest
 export VISOR_GITHUB_ISSUE_RELAY_SOCKET="$HOME/.local/run/visor/github.sock"
 docker compose -p visor -f container/compose.yaml -f container/compose.github-issues.yaml up -d writer
 ```
@@ -94,8 +94,9 @@ archive and `manifest.json` recording its SHA-256, byte size, source revision,
 platform and local image ID. CI checks the unprivileged user, entrypoint,
 readiness command and absence of implicit ports or volumes before upload.
 Archives expire after one day. Main CI additionally publishes the verified native
-images to GHCR and combines their registry digests into the moving `:test` channel.
-PR jobs cannot publish. Each native job starts one disposable container with
+images to GHCR as an immutable `sha-<full-commit>` multi-arch index and updates
+`:latest` only when that commit is still the tip of `main`. Git tag pushes also
+publish matching `vX.Y.Z` container tags. PR jobs cannot publish. Each native job starts one disposable container with
 the standard Compose profile and checks bundled plugin discovery, opt-in,
 and execution. The issue-read fixture runs on that container's loopback.
 
@@ -121,18 +122,17 @@ record that image ID when inspecting the archive. A local image ID identifies
 image configuration and layers; it is not a registry manifest digest. Main CI
 records both architecture manifest digests, the multi-architecture index digest,
 source revision, image IDs and archive hashes in `container-test-channel.json`
-(retained for 90 days). Source-specific `test-<revision>` tags aid lookup; the
-recorded digest identifies exact downloadable bytes. TEST deployments use the
-moving channel rather than requiring manual source-pin updates. Publication does
-not create Git version tags, stable releases or change package visibility.
+(retained for 90 days). Immutable `sha-<revision>` tags identify exact registry
+bytes. Publication does not create Git version tags by itself or change package
+visibility.
 
 GitHub also publishes a durable `test-<full-source-sha>` prerelease containing
 the attested `tested-release-manifest.json`. Verify it with
 `gh attestation verify` for `hyperme-sh/visor/.github/workflows/container.yml`
 on `refs/heads/main` and match the certificate's invocation to the successful
 workflow attempt in `.workflow`. Resolve the image reference in
-`.image.source_tag` and compare its digest with `.digest`. The `:test`
-tag can move to a later build.
+`.image.source_tag` and compare its digest with `.digest`. Use `sha-<revision>`
+for a fixed build; `:latest` tracks the current main tip.
 
 Container assignment remains local to the operator: each private home identifies
 one bot, and access to `docker compose exec` grants that bot's local control.

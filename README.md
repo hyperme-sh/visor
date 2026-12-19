@@ -118,10 +118,11 @@ including the CLI and Conductor builds in the packages.
 The manual `promote.yml` workflow accepts an existing `version` on a dispatch
 from `main`. The promotion job signs in to `ghcr.io` with its GitHub Actions
 token and `packages: read` permission before checking the registry digest
-against the signed TEST image record for the tag's commit. It verifies the
+against the signed container image record for the tag's commit. It verifies the
 signed manifest for the native downloads, then marks the release latest
-and appends the `hypermesh-promotion` block. The Visor container continues to
-publish to `:test`, and GitHub Releases serves the production desktop packages.
+and appends the `hypermesh-promotion` block. Main CI publishes immutable
+`sha-<commit>` tags and `:latest` on the current main tip; git tags also publish
+`vX.Y.Z` container tags. GitHub Releases serves the production desktop packages.
 
 To verify an external download, resolve GitHub's latest release to its version
 and download `native-release-manifest.json` from that version. Verify the

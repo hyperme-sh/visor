@@ -1,4 +1,4 @@
-"""Publish already-built native archives to the automatic TEST channel."""
+"""Publish already-built native archives to GHCR."""
 import hashlib
 import json
 import os
@@ -9,6 +9,14 @@ import sys
 import time
 
 from image_manifest import validate
+from registry import (
+    TagCleanup,
+    local_image_id,
+    manifest_list_digest,
+    preflight_immutable_index,
+    print_docker_failure,
+    remote_config_digest,
+)
 
 ARCHES = ('amd64', 'arm64')
 DIGEST = r'sha256:[0-9a-f]{64}'
@@ -19,19 +27,14 @@ def run(*args):
         return subprocess.check_output(['docker', *args], text=True, timeout=900,
                                        stderr=subprocess.PIPE)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        # Keep JSON stdout separate on success; retain bounded diagnostics on failure.
-        for stream in (error.stdout, error.stderr):
-            if isinstance(stream, bytes):
-                stream = stream.decode('utf-8', errors='replace')
-            for line in (stream or '')[-8192:].splitlines():
-                print('docker: ' + ''.join(c for c in line if c.isprintable()), file=sys.stderr)
+        if isinstance(error, subprocess.CalledProcessError):
+            print_docker_failure(error)
         raise
 
 
 def push_platform(command, tag, arch, sleep=time.sleep):
     for attempt in range(3):
         try:
-            # Archives contain one tested platform, not an arbitrary local index.
             command('image', 'push', '--platform', f'linux/{arch}', tag)
             return
         except subprocess.CalledProcessError as error:
@@ -64,70 +67,79 @@ def prepare(root, revision):
     return prepared
 
 
-def index_digest(value, expected):
-    if (value.get('schemaVersion') != 2
-            or value.get('mediaType') not in ('application/vnd.oci.image.index.v1+json',
-                                              'application/vnd.docker.distribution.manifest.list.v2+json')
-            or not re.fullmatch(DIGEST, value.get('digest', ''))):
-        raise ValueError('Invalid registry image index')
-    manifests = value.get('manifests', [])
-    actual = {}
-    for entry in manifests:
-        platform = entry.get('platform', {})
-        arch = platform.get('architecture')
-        if platform.get('os') != 'linux' or arch not in ARCHES or arch in actual:
-            raise ValueError('Unexpected registry image platform')
-        actual[arch] = entry.get('digest')
-    if actual != expected:
-        raise ValueError('Registry image index does not match native builds')
-    return value['digest']
+def immutable_tag(repository, revision):
+    return f'{repository}:sha-{revision}'
 
 
-def publish(root, repository, revision, command=run):
+def is_main_tip(revision):
+    event = os.environ.get('GITHUB_EVENT_NAME')
+    ref = os.environ.get('GITHUB_REF')
+    if event != 'push' or ref != 'refs/heads/main':
+        return False
+    head = os.environ.get('MAIN_HEAD_SHA', '').strip()
+    if not head:
+        head = run('rev-parse', 'origin/main').strip()
+    return revision == head
+
+
+def publish(root, repository, revision, command=run, cleanup: TagCleanup | None = None):
     if not re.fullmatch(r'ghcr\.io/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9._-]*', repository):
         raise ValueError('Expected a GitHub container repository')
-    prepared = prepare(root, revision)  # Verify both archives before any registry write.
+    prepared = prepare(root, revision)
+    cleanup = cleanup or TagCleanup(command)
     images = {}
     for arch, archive, manifest in prepared:
         command('image', 'load', '--input', str(archive))
         image_id = manifest['image_id']
+        loaded_id = local_image_id(image_id, command)
         loaded = json.loads(command('image', 'inspect', image_id))
-        if len(loaded) != 1 or validate(loaded[0], arch, revision)['image_id'] != image_id:
+        if len(loaded) != 1 or validate(loaded[0], arch, revision)['image_id'] != loaded_id:
             raise ValueError('Loaded image does not match its archive manifest')
-        tag = f'{repository}:test-{revision}-{arch}'
+        tag = f'{immutable_tag(repository, revision)}-{arch}'
+        cleanup.register(tag, image_id)
         command('image', 'tag', image_id, tag)
         push_platform(command, tag, arch)
+        if remote_config_digest(tag, command) != loaded_id:
+            raise ValueError('Registry image configuration does not match the tested build')
         remote = json.loads(command('buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', tag))
         digest = remote.get('digest', '')
         if not re.fullmatch(DIGEST, digest) or remote.get('manifests'):
             raise ValueError('Expected a single-platform registry image')
-        stored = json.loads(command('buildx', 'imagetools', 'inspect', '--raw', f'{repository}@{digest}'))
-        if stored.get('schemaVersion') != 2 or stored.get('config', {}).get('digest') != image_id:
-            raise ValueError('Registry image configuration does not match the tested build')
         images[arch] = dict(manifest, registry_digest=digest)
     expected = {arch: images[arch]['registry_digest'] for arch in ARCHES}
-    source_tag = f'{repository}:test-{revision}'
+    source_tag = immutable_tag(repository, revision)
     command('buildx', 'imagetools', 'create', '--tag', source_tag,
             *(f'{repository}@{expected[arch]}' for arch in ARCHES))
     descriptor = json.loads(command('buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', source_tag))
-    digest = index_digest(descriptor, expected)
-    # Copy the verified index by digest; only this last operation moves TEST.
-    command('buildx', 'imagetools', 'create', '--tag', f'{repository}:test', f'{repository}@{digest}')
-    current = json.loads(command('buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', f'{repository}:test'))
-    if index_digest(current, expected) != digest:
-        raise ValueError('TEST channel digest mismatch')
-    return {'schema_version': 1, 'source_revision': revision, 'repository': repository,
-            'channel': f'{repository}:test', 'source_tag': source_tag,
-            'registry_digest': digest, 'images': images}
+    digest = manifest_list_digest(descriptor, expected)
+    updated_latest = False
+    if is_main_tip(revision):
+        preflight_immutable_index(repository, revision, digest, command)
+        command('buildx', 'imagetools', 'create', '--tag', f'{repository}:latest', f'{repository}@{digest}')
+        current = json.loads(command('buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}',
+                                     f'{repository}:latest'))
+        if manifest_list_digest(current, expected) != digest:
+            raise ValueError(':latest digest mismatch')
+        updated_latest = True
+    return {
+        'schema_version': 1,
+        'source_revision': revision,
+        'repository': repository,
+        'immutable_tag': source_tag,
+        'source_tag': source_tag,
+        'registry_digest': digest,
+        'latest': updated_latest,
+        'images': images,
+    }
 
 
 def main():
     if os.environ.get('GITHUB_EVENT_NAME') != 'push' or os.environ.get('GITHUB_REF') != 'refs/heads/main':
-        raise SystemExit('TEST publication requires the main push workflow')
+        raise SystemExit('Container publication requires a main push workflow')
     root, repository, revision, output = sys.argv[1:]
     result = publish(Path(root), repository, revision)
     Path(output).write_text(json.dumps(result, indent=2) + '\n')
-    print('Published TEST index ' + result['registry_digest'])
+    print('Published immutable index ' + result['registry_digest'])
 
 
 if __name__ == '__main__':

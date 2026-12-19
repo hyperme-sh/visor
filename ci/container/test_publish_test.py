@@ -8,7 +8,8 @@ import io
 from unittest import mock
 import unittest
 
-from publish_test import publish, index_digest, main, push_platform, run
+from publish_test import publish, main, push_platform, run
+from registry import TagCleanup, manifest_list_digest
 from test_image_manifest import IMAGE, REVISION
 
 REPOSITORY = 'ghcr.io/hyperme-sh/hypermesh-visor'
@@ -17,6 +18,7 @@ INDEX = {'schemaVersion': 2, 'mediaType': 'application/vnd.oci.image.index.v1+js
          'digest': 'sha256:' + 'e' * 64,
          'manifests': [{'digest': digest, 'platform': {'os': 'linux', 'architecture': arch}}
                        for arch, digest in DIGESTS.items()]}
+SHA_TAG = REPOSITORY + ':sha-' + REVISION
 
 
 class PublicationContracts(unittest.TestCase):
@@ -69,49 +71,71 @@ class PublicationContracts(unittest.TestCase):
             (folder/'manifest.json').write_text(json.dumps(manifest))
         return images
 
-    def command(self, images, calls, bad_index=False, fail_arm=False, bad_config=False):
+    def command(self, images, calls, bad_index=False, fail_arm=False, bad_config=False,
+                main_tip=True):
         def call(*args):
             calls.append(args)
+            if args[:3] == ('image', 'inspect', '--format'):
+                return images[args[-1]]['Id'] + '\n'
             if args[:2] == ('image', 'inspect'):
                 return json.dumps([images[args[2]]])
             if args[:2] == ('image', 'push') and args[-1].endswith('-arm64') and fail_arm:
                 raise RuntimeError('fixture registry failure')
             if args[:3] == ('buildx', 'imagetools', 'inspect'):
                 if '--raw' in args:
-                    arch = next(arch for arch, digest in DIGESTS.items() if args[-1].endswith(digest))
+                    arch = next(arch for arch, digest in DIGESTS.items()
+                                if args[-1].endswith('-' + arch) or digest in args[-1])
                     image_id = next(key for key, value in images.items() if value['Architecture'] == arch)
                     return json.dumps({'schemaVersion': 2, 'config': {'digest': 'wrong' if bad_config else image_id}})
                 for arch, digest in DIGESTS.items():
-                    if args[-1].endswith('-' + arch): return json.dumps({'digest': digest})
+                    if args[-1].endswith('-' + arch):
+                        return json.dumps({'digest': digest})
                 value = copy.deepcopy(INDEX)
-                if bad_index: value['manifests'].pop()
+                if bad_index:
+                    value['manifests'].pop()
                 return json.dumps(value)
+            if args == ('rev-parse', 'origin/main'):
+                return (REVISION if main_tip else 'b' * 40) + '\n'
             return ''
         return call
 
-    def test_only_verified_two_architecture_index_moves_test(self):
+    def test_only_verified_two_architecture_index_updates_latest_on_main_tip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             images, calls = self.fixture(root), []
-            result = publish(root, REPOSITORY, REVISION, self.command(images, calls))
+            env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main', 'MAIN_HEAD_SHA': REVISION}
+            with mock.patch.dict('os.environ', env, clear=False):
+                result = publish(root, REPOSITORY, REVISION, self.command(images, calls), TagCleanup(self.command(images, calls)))
             self.assertEqual(result['registry_digest'], INDEX['digest'])
-            self.assertEqual(result['images']['arm64']['registry_digest'], DIGESTS['arm64'])
-            promotion = ('buildx', 'imagetools', 'create', '--tag', REPOSITORY + ':test', REPOSITORY + '@' + INDEX['digest'])
-            self.assertEqual(calls[-2], promotion)
-            self.assertFalse(any('run' in call for call in calls))
+            self.assertTrue(result['latest'])
+            latest = ('buildx', 'imagetools', 'create', '--tag', REPOSITORY + ':latest', REPOSITORY + '@' + INDEX['digest'])
+            self.assertIn(latest, calls)
+            self.assertFalse(any(REPOSITORY + ':test' in str(call) for call in calls))
             self.assertEqual([call for call in calls if call[:2] == ('image', 'push')],
-                             [('image', 'push', '--platform', f'linux/{arch}',
-                               f'{REPOSITORY}:test-{REVISION}-{arch}') for arch in DIGESTS])
+                             [('image', 'push', '--platform', f'linux/{arch}', f'{SHA_TAG}-{arch}')
+                              for arch in DIGESTS])
+
+    def test_non_main_tip_skips_latest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            images, calls = self.fixture(root), []
+            env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main', 'MAIN_HEAD_SHA': 'b' * 40}
+            with mock.patch.dict('os.environ', env, clear=False):
+                result = publish(root, REPOSITORY, REVISION, self.command(images, calls, main_tip=False),
+                                 TagCleanup(self.command(images, calls)))
+            self.assertFalse(result['latest'])
+            self.assertFalse(any(REPOSITORY + ':latest' in str(call) for call in calls))
 
     def test_corrupt_second_archive_causes_no_registry_or_docker_calls(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             images, calls = self.fixture(root), []
             (root/'visor-container-arm64/visor-container-arm64.tar.gz').write_bytes(b'wrong')
-            with self.assertRaises(ValueError): publish(root, REPOSITORY, REVISION, self.command(images, calls))
+            with self.assertRaises(ValueError):
+                publish(root, REPOSITORY, REVISION, self.command(images, calls))
             self.assertEqual(calls, [])
 
-    def test_exhausted_blob_failure_never_moves_test(self):
+    def test_exhausted_blob_failure_never_updates_latest(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             images, calls = self.fixture(root), []
@@ -123,21 +147,26 @@ class PublicationContracts(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, ['docker'], stderr='unknown blob\n')
                 return result
 
-            with mock.patch('publish_test.push_platform', wraps=lambda command, tag, arch:
-                            push_platform(command, tag, arch, mock.Mock())):
+            env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main', 'MAIN_HEAD_SHA': REVISION}
+            with mock.patch.dict('os.environ', env, clear=False), \
+                    mock.patch('publish_test.push_platform', wraps=lambda command, tag, arch:
+                               push_platform(command, tag, arch, mock.Mock())):
                 with self.assertRaises(subprocess.CalledProcessError):
-                    publish(root, REPOSITORY, REVISION, command)
+                    publish(root, REPOSITORY, REVISION, command, TagCleanup(command))
             self.assertEqual(sum(call[:2] == ('image', 'push') for call in calls), 3)
-            self.assertFalse(any(REPOSITORY + ':test' in call for call in calls))
+            self.assertFalse(any(REPOSITORY + ':latest' in str(call) for call in calls))
 
-    def test_partial_push_or_bad_index_never_moves_test(self):
+    def test_partial_push_or_bad_index_never_updates_latest(self):
         for options in ({'bad_index': True}, {'fail_arm': True}, {'bad_config': True}):
             with self.subTest(options=options), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 images, calls = self.fixture(root), []
-                with self.assertRaises((ValueError, RuntimeError)):
-                    publish(root, REPOSITORY, REVISION, self.command(images, calls, **options))
-                self.assertFalse(any(REPOSITORY + ':test' in call for call in calls))
+                env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main', 'MAIN_HEAD_SHA': REVISION}
+                with mock.patch.dict('os.environ', env, clear=False):
+                    with self.assertRaises((ValueError, RuntimeError)):
+                        publish(root, REPOSITORY, REVISION, self.command(images, calls, **options),
+                                TagCleanup(self.command(images, calls)))
+                self.assertFalse(any(REPOSITORY + ':latest' in str(call) for call in calls))
 
     def test_non_main_or_manual_events_cannot_publish(self):
         for event, ref in [('pull_request', 'refs/pull/1/merge'),
@@ -152,10 +181,14 @@ class PublicationContracts(unittest.TestCase):
     def test_wrong_platform_or_duplicate_descriptor_is_refused(self):
         for change in ('windows', 'duplicate', 'digest'):
             value = copy.deepcopy(INDEX)
-            if change == 'windows': value['manifests'][0]['platform']['os'] = 'windows'
-            if change == 'duplicate': value['manifests'].append(value['manifests'][0])
-            if change == 'digest': value['manifests'][0]['digest'] = DIGESTS['arm64']
-            with self.assertRaises(ValueError): index_digest(value, DIGESTS)
+            if change == 'windows':
+                value['manifests'][0]['platform']['os'] = 'windows'
+            if change == 'duplicate':
+                value['manifests'].append(value['manifests'][0])
+            if change == 'digest':
+                value['manifests'][0]['digest'] = DIGESTS['arm64']
+            with self.assertRaises(ValueError):
+                manifest_list_digest(value, DIGESTS)
 
 
 if __name__ == '__main__':

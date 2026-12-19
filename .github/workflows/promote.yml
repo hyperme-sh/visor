@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Existing TEST-passed vX.Y.Z release to mark latest
+        description: Existing qualified vX.Y.Z release to mark latest
         type: string
         required: true
 

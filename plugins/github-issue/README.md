@@ -7,7 +7,7 @@ before granting access. A local author build has a community publisher.
 
 ## Visor TEST image
 
-The moving `ghcr.io/hyperme-sh/hypermesh-visor:test` image includes a signed
+The `ghcr.io/hyperme-sh/hypermesh-visor:latest` image (and immutable `sha-<commit>` builds) includes a signed
 GitHub issue package on Linux amd64 and arm64. In a fresh container,
 `hypermesh-companion --plugins list` reports `dev.visor.github-issue` with
 `bundled: true`. Use the listed revision to grant access with the commands

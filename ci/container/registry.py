@@ -34,6 +34,7 @@ class TagCleanup:
             try:
                 self._command('image', 'rm', '-f', tag)
             except subprocess.CalledProcessError:
+                # Best-effort cleanup; publication already failed or finished.
                 pass
         self._tags.clear()
 

@@ -81,11 +81,19 @@ def publish_native(repo, tag, directory, notes):
 
 
 
+def container_image_ref(image, source):
+    ref = image.get('source_tag') or image.get('immutable_tag')
+    if image['source_revision'] != source:
+        raise ValueError('Unexpected Visor container image reference')
+    allowed = (f'{CONTAINER}:sha-{source}', f'{CONTAINER}:test-{source}')
+    if ref not in allowed:
+        raise ValueError('Unexpected Visor container image reference')
+    return ref
+
+
 def verify_image(tested, source):
     image = tested['image']
-    ref = f'{CONTAINER}:sha-{source}'
-    if image['source_revision'] != source or image.get('source_tag', image.get('immutable_tag')) != ref:
-        raise ValueError('Unexpected Visor container image reference')
+    ref = container_image_ref(image, source)
     descriptor = json.loads(run('docker', 'buildx', 'imagetools', 'inspect',
                                 '--format', '{{json .Manifest}}', ref))
     if descriptor['digest'] != image['registry_digest'] or descriptor['digest'] != tested['digest']:

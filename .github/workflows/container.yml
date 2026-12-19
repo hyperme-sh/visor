@@ -119,7 +119,12 @@ jobs:
           chmod 700 "$DOCKER_CONFIG"
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
-          export MAIN_HEAD_SHA="$(git rev-parse origin/main)"
+          MAIN_HEAD_SHA="$(git ls-remote origin refs/heads/main | awk 'NR==1 {print $1}')"
+          if [ -z "$MAIN_HEAD_SHA" ] || ! [[ "$MAIN_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Failed to resolve the live remote main tip" >&2
+            exit 1
+          fi
+          export MAIN_HEAD_SHA
           python3 ci/container/publish_test.py "$RUNNER_TEMP/native-images" "$VISOR_CONTAINER_REPOSITORY" "$SOURCE_REVISION" "$RUNNER_TEMP/container-test-channel.json"
       - uses: actions/upload-artifact@v7
         with:

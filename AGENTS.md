@@ -14,7 +14,7 @@ Close the issue when its PR merges with green CI. Nightly failures become new is
 
 Main CI publishes `ghcr.io/hyperme-sh/hypermesh-visor` as immutable `sha-<full-commit>` indexes. `:latest` moves only when the successful run built the current `origin/main` tip. Explicit `vX.Y.Z` container tags are published only from a matching git tag push (never invented on `main`).
 
-Do not publish or reference `:test` or `:prod` image aliases in this repository.
+Do not publish or reference `:test` or `:prod` image aliases in this repository. Publication rules live in `docs/features/container-publication.md`.
 
 ## Scope
 

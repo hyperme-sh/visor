@@ -7,6 +7,7 @@ from registry import (
     RegistryError,
     imagetools_raw,
     local_image_id,
+    lookup_immutable_index,
     manifest_list_digest,
     remote_config_digest,
 )
@@ -49,6 +50,17 @@ class RegistryHelperTests(unittest.TestCase):
         command = unittest.mock.Mock(side_effect=error)
         with self.assertRaises(RegistryError):
             imagetools_raw('ghcr.io/example/private:latest', command)
+
+    def test_lookup_immutable_index_returns_none_when_missing(self):
+        error = subprocess.CalledProcessError(1, ['docker'], stderr='manifest unknown')
+        command = unittest.mock.Mock(side_effect=error)
+        self.assertIsNone(lookup_immutable_index('ghcr.io/example/app', 'a' * 40, command))
+
+    def test_lookup_immutable_index_fails_closed_on_auth_errors(self):
+        error = subprocess.CalledProcessError(1, ['docker'], stderr='unauthorized')
+        command = unittest.mock.Mock(side_effect=error)
+        with self.assertRaises(RegistryError):
+            lookup_immutable_index('ghcr.io/example/app', 'a' * 40, command)
 
     def test_manifest_list_digest_requires_linux_platforms(self):
         index = {

@@ -108,17 +108,53 @@ def manifest_list_digest(descriptor: dict, expected: dict[str, str]) -> str:
     return descriptor['digest']
 
 
+def inspect_index_manifest(reference: str, command: Callable[..., str] | None = None) -> dict:
+    command = command or _docker
+    try:
+        descriptor = json.loads(
+            command('buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', reference))
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or error.stdout or '')
+        if NOT_FOUND.search(detail):
+            raise FileNotFoundError(reference) from error
+        raise RegistryError(detail.strip() or f'imagetools inspect failed for {reference}') from error
+    if not descriptor.get('manifests'):
+        raise RegistryError(f'Expected a multi-arch index at {reference}')
+    return descriptor
+
+
+def lookup_immutable_index(repository: str, revision: str,
+                           command: Callable[..., str] | None = None) -> dict | None:
+    reference = f'{repository}:sha-{revision}'
+    try:
+        return inspect_index_manifest(reference, command)
+    except FileNotFoundError:
+        return None
+
+
+def index_platform_digests(descriptor: dict, arches: tuple[str, ...] = ('amd64', 'arm64')) -> dict[str, str]:
+    manifests = descriptor.get('manifests', [])
+    actual: dict[str, str] = {}
+    for entry in manifests:
+        platform = entry.get('platform', {})
+        arch = platform.get('architecture')
+        if platform.get('os') != 'linux' or arch not in arches or arch in actual:
+            continue
+        digest = entry.get('digest', '')
+        if DIGEST.fullmatch(digest):
+            actual[arch] = digest
+    if frozenset(actual) != frozenset(arches):
+        raise ValueError('Immutable index is missing expected platforms')
+    return actual
+
+
 def preflight_immutable_index(repository: str, revision: str, expected_digest: str,
                               command: Callable[..., str] | None = None) -> None:
     reference = f'{repository}:sha-{revision}'
-    command = command or _docker
-    descriptor = json.loads(command('buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', reference))
+    descriptor = inspect_index_manifest(reference, command)
     digest = descriptor.get('digest', '')
     if not DIGEST.fullmatch(digest) or digest != expected_digest:
         raise ValueError(f'Immutable tag {reference} is missing or has the wrong digest')
-    if descriptor.get('manifests'):
-        return
-    raise ValueError(f'Expected a multi-arch index at {reference}')
 
 
 def print_docker_failure(error: subprocess.CalledProcessError) -> None:

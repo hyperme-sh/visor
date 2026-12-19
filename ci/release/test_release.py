@@ -100,6 +100,16 @@ class VisorPromotionTests(unittest.TestCase):
                 publish.verify_image(self.tested, SOURCE)
         self.assertTrue(docker.call_args.args[-1].endswith(':sha-' + SOURCE))
 
+    def test_accepts_historical_test_source_tags(self):
+        import publish
+
+        historical = dict(self.tested)
+        historical['image'] = dict(self.tested['image'])
+        historical['image']['source_tag'] = f'ghcr.io/hyperme-sh/hypermesh-visor:test-{SOURCE}'
+        with patch.object(publish, 'run', return_value=json.dumps({'digest': self.digest})) as docker:
+            publish.verify_image(historical, SOURCE)
+        self.assertTrue(docker.call_args.args[-1].endswith(':test-' + SOURCE))
+
     def test_refuses_unverified_native_packages_before_editing_latest(self):
         import publish
 

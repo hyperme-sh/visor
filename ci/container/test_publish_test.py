@@ -72,7 +72,9 @@ class PublicationContracts(unittest.TestCase):
         return images
 
     def command(self, images, calls, bad_index=False, fail_arm=False, bad_config=False,
-                main_tip=True):
+                immutable_exists=False):
+        state = {'published': immutable_exists}
+
         def call(*args):
             calls.append(args)
             if args[:3] == ('image', 'inspect', '--format'):
@@ -87,16 +89,20 @@ class PublicationContracts(unittest.TestCase):
                                 if args[-1].endswith('-' + arch) or digest in args[-1])
                     image_id = next(key for key, value in images.items() if value['Architecture'] == arch)
                     return json.dumps({'schemaVersion': 2, 'config': {'digest': 'wrong' if bad_config else image_id}})
+                ref = args[-1]
+                if ref == SHA_TAG and not state['published']:
+                    raise subprocess.CalledProcessError(1, ['docker'], stderr='manifest unknown\n')
                 for arch, digest in DIGESTS.items():
-                    if args[-1].endswith('-' + arch):
+                    if ref.endswith('-' + arch):
                         return json.dumps({'digest': digest})
                 value = copy.deepcopy(INDEX)
                 if bad_index:
                     value['manifests'].pop()
                 return json.dumps(value)
-            if args == ('rev-parse', 'origin/main'):
-                return (REVISION if main_tip else 'b' * 40) + '\n'
+            if args[:3] == ('buildx', 'imagetools', 'create') and SHA_TAG in args:
+                state['published'] = True
             return ''
+
         return call
 
     def test_only_verified_two_architecture_index_updates_latest_on_main_tip(self):
@@ -121,7 +127,7 @@ class PublicationContracts(unittest.TestCase):
             images, calls = self.fixture(root), []
             env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main', 'MAIN_HEAD_SHA': 'b' * 40}
             with mock.patch.dict('os.environ', env, clear=False):
-                result = publish(root, REPOSITORY, REVISION, self.command(images, calls, main_tip=False),
+                result = publish(root, REPOSITORY, REVISION, self.command(images, calls),
                                  TagCleanup(self.command(images, calls)))
             self.assertFalse(result['latest'])
             self.assertFalse(any(REPOSITORY + ':latest' in str(call) for call in calls))
@@ -177,6 +183,18 @@ class PublicationContracts(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, 'main push workflow'):
                     main()
                 operation.assert_not_called()
+
+    def test_reuses_existing_immutable_without_recreating_source_tag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            images, calls = self.fixture(root), []
+            env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main', 'MAIN_HEAD_SHA': REVISION}
+            handler = self.command(images, calls, immutable_exists=True)
+            with mock.patch.dict('os.environ', env, clear=False):
+                result = publish(root, REPOSITORY, REVISION, handler, TagCleanup(handler))
+            self.assertTrue(result['reused_immutable'])
+            self.assertFalse(any(call[:3] == ('image', 'push') for call in calls))
+            self.assertFalse(any(call[:3] == ('buildx', 'imagetools', 'create') and SHA_TAG in call for call in calls))
 
     def test_wrong_platform_or_duplicate_descriptor_is_refused(self):
         for change in ('windows', 'duplicate', 'digest'):

@@ -37,7 +37,7 @@ hypermesh-local-storage = { path = "local-storage" }
 hypermesh-local-transport = { path = "local-transport" }
 hypermesh-visor-client = { path = "inverse-client", optional = true }
 axum = "0.7"
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server", "client"] }

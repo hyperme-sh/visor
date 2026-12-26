@@ -327,3 +327,5 @@ See [configuration, privacy and reporting limits](docs/crash-reporting.md).
 Container builds and CI select images by version or channel tag. CI checks
 Dockerfiles, Compose files, and workflow image declarations for digest selectors.
 A resolved digest may be recorded as provenance.
+
+Update the Capacitor core, CLI, Android, iOS and Swift packages together to 8.7.2.

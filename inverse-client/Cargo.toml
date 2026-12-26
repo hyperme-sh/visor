@@ -16,7 +16,7 @@ path = "src/bin/hypermesh-acp.rs"
 [dependencies]
 hypermesh-local-storage = { path = "../local-storage" }
 hypermesh-local-transport = { path = "../local-transport" }
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "client"] }

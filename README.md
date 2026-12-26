@@ -327,3 +327,5 @@ See [configuration, privacy and reporting limits](docs/crash-reporting.md).
 Container builds and CI select images by version or channel tag. CI checks
 Dockerfiles, Compose files, and workflow image declarations for digest selectors.
 A resolved digest may be recorded as provenance.
+
+The Linux companion and native engine use x11rb 0.14 for X11 support.

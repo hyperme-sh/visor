@@ -16,7 +16,7 @@ external-store = []
 getrandom = "0.4.4"
 url = "2"
 libc = "0.2"
-base64 = "0.22"
+base64 = "0.23"
 keyring = { optional = true, version = "3.6.3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 serde_json = "1"
 sha2 = "0.10"

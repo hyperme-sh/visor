@@ -991,7 +991,7 @@ dependencies = [
 name = "hypermesh-companion"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "hypermesh-local-storage",
  "hypermesh-session",
  "hypermesh-visor",
@@ -1055,7 +1055,7 @@ dependencies = [
 name = "hypermesh-session"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "getrandom 0.4.4",
  "keyring",
  "libc",
@@ -1071,7 +1071,7 @@ name = "hypermesh-visor"
 version = "0.3.1"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "http",
  "http-body-util",
@@ -1112,7 +1112,7 @@ dependencies = [
 name = "hypermesh-visor-client"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "http-body-util",
  "hyper",

@@ -329,3 +329,5 @@ Dockerfiles, Compose files, and workflow image declarations for digest selectors
 A resolved digest may be recorded as provenance.
 
 Update the Capacitor core, CLI, Android, iOS and Swift packages together to 8.7.2.
+
+Keep base64 0.23 aligned across the root, native engine and mobile Rust workspaces.

@@ -23,7 +23,7 @@ hypermesh-session = { path = "../../session", default-features = false, features
 uniffi = { version = "=0.32.2", default-features = false }
 thiserror = "2"
 
-base64 = "0.22"
+base64 = "0.23"
 ed25519-dalek = "2"
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 getrandom = "0.4.4"

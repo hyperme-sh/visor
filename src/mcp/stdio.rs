@@ -796,6 +796,61 @@ while True:
     }
 
     #[test]
+    fn delegated_status_uses_negotiated_stdio_without_control_or_replay() {
+        let definition: Value =
+            serde_json::from_str(include_str!("fixtures/squad-task-status.json")).unwrap();
+        let name = definition["tool"]["name"].as_str().unwrap();
+        let args = json!({"source_task_id":"00000000-0000-4000-8000-000000000001"});
+        for version in ["2024-11-05", "2025-11-25"] {
+            let script = r#"
+import json,sys
+tool=json.loads(sys.argv[1])
+calls=0
+for line in sys.stdin:
+    msg=json.loads(line)
+    if 'id' not in msg: continue
+    method=msg['method']
+    if method=='initialize':
+        result={'protocolVersion':sys.argv[2],'capabilities':{'tools':{}},
+                'serverInfo':{'name':'conductor-fixture','version':'1'}}
+    elif method=='tools/list':
+        result={'tools':[tool]}
+    elif method=='tools/call':
+        assert msg['params']['name']==tool['name']
+        assert msg['params']['arguments']=={'source_task_id':'00000000-0000-4000-8000-000000000001'}
+        calls+=1
+        assert calls<=2
+        status={'task_id':'00000000-0000-8000-8000-000000000004','version':1,'status':'queued','desired':'running'}
+        result={'content':[{'type':'text','text':json.dumps(status)}],'structuredContent':status}
+        if calls==2:
+            result={'isError':True,'content':[{'type':'text','text':'squad_task_unavailable'}]}
+    else: raise AssertionError(method)
+    print(json.dumps({'jsonrpc':'2.0','id':msg['id'],'result':result}),flush=True)
+"#;
+            let mut spec = python_spec(script);
+            spec.args.push(definition["tool"].to_string());
+            spec.args.push(version.to_owned());
+            let mut server = attach_one("fixture", &spec).unwrap();
+            let negotiated = server.negotiated.as_ref().unwrap();
+            assert_eq!(negotiated.version, version);
+            assert!(negotiated.tools);
+            server.refresh(false).unwrap();
+            assert_eq!(server.tools.len(), 1);
+            assert_eq!(server.tools[0].name, name);
+            let mut control = args.clone();
+            control["action"] = json!("pause");
+            assert!(server.call_tool(name, control).is_err());
+            let result = server.call_tool(name, args.clone()).unwrap();
+            assert_eq!(result["structuredContent"]["status"], "queued");
+            let denied = server.call_tool(name, args.clone()).unwrap();
+            assert_eq!(denied["isError"], true);
+            assert_eq!(denied["content"][0]["text"], "squad_task_unavailable");
+            server.refresh(true).unwrap();
+            assert_eq!(server.call_tool(name, args.clone()).unwrap()["structuredContent"]["version"], 1);
+        }
+    }
+
+    #[test]
     fn malformed_stdio_envelopes_fail_initialization_discovery_and_calls() {
         for stage in [
             "initialize",

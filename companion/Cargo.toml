@@ -21,7 +21,7 @@ png = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
-x11rb = { version = "0.13", features = ["render", "xinput"] }
+x11rb = { version = "0.14", features = ["render", "xinput"] }
 
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 url = "2"

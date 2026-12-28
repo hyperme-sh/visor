@@ -328,6 +328,8 @@ Container builds and CI select images by version or channel tag. CI checks
 Dockerfiles, Compose files, and workflow image declarations for digest selectors.
 A resolved digest may be recorded as provenance.
 
+The Linux companion and native engine use x11rb 0.14 for X11 support.
+
 Update the Capacitor core, CLI, Android, iOS and Swift packages together to 8.7.2.
 
 Keep base64 0.23 aligned across the root, native engine and mobile Rust workspaces.

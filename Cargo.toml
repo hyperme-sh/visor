@@ -70,7 +70,7 @@ hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 
 [target.'cfg(unix)'.dependencies]
-x11rb = { version = "0.13", features = ["xtest"], optional = true }
+x11rb = { version = "0.14", features = ["xtest"], optional = true }
 zbus = { version = "4.4", optional = true }
 
 [target.'cfg(windows)'.dependencies]

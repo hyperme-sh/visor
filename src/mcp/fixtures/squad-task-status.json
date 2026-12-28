@@ -1,0 +1,73 @@
+{
+  "authority": {
+    "actor": "owner",
+    "scope": "forum:read"
+  },
+  "errors": {
+    "401": "owner_session_required",
+    "403": "squad_task_unavailable",
+    "422": "invalid_request",
+    "5xx": "unavailable"
+  },
+  "tool": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Read the status of an already delegated Squad task as its owner.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "source_task_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_task_id"
+      ],
+      "type": "object"
+    },
+    "name": "readSquadTaskStatus",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "desired": {
+          "enum": [
+            "paused",
+            "running",
+            "stopped"
+          ],
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "delivered",
+            "completed",
+            "cancelled",
+            "failed",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "task_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "version": {
+          "const": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "desired",
+        "status",
+        "task_id",
+        "version"
+      ],
+      "type": "object"
+    }
+  }
+}

@@ -1701,7 +1701,10 @@ async fn open_session(
     .await
     .map_err(|_| ApiError::internal("MCP profile snapshot failed"))??;
     let vault_dir = state.mcp_dir.clone();
-    let secrets = req.secrets;
+    let mut secrets = req.secrets;
+    let launch = mcp::take_launch(&mut secrets, grant_id.is_some() &&
+        req.mcp_profile.as_deref() == Some(profile_name.as_str()), &resolution.servers)
+        .map_err(ApiError::from_mcp)?;
     // Vault source mcp (role B) is a short-lived fetch; session tool attach (role A) follows.
     let vault = tokio::task::spawn_blocking(move || Vault::open(&secrets, vault_dir))
         .await
@@ -1719,7 +1722,7 @@ async fn open_session(
         }
     }
     let mcp = tokio::task::spawn_blocking(move || {
-        let mut bundle = mcp::attach_specs(resolution.profile, resolution.servers)?;
+        let mut bundle = mcp::attach_session(resolution.profile, resolution.servers, launch)?;
         bundle.provenance = resolution.provenance;
         bundle.trust_review = grant_id;
         Ok::<_, mcp::McpError>(bundle)

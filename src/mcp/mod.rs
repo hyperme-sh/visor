@@ -21,6 +21,9 @@ pub mod sources;
 mod jsonc;
 mod secret_fetch;
 mod stdio;
+mod squad_launch;
+pub(crate) use squad_launch::take_launch;
+pub(crate) use stdio::attach_session;
 
 pub use audit::{McpAuditRow, McpAuditor};
 #[allow(unused_imports)] // `load_bindings` stays public; the poll path uses `BindingCache`.

@@ -508,6 +508,14 @@ pub fn attach_specs(
     profile: String,
     specs: std::collections::BTreeMap<String, ServerSpec>,
 ) -> Result<McpBundle, McpError> {
+    attach_session(profile, specs, None)
+}
+
+pub(crate) fn attach_session(
+    profile: String,
+    specs: std::collections::BTreeMap<String, ServerSpec>,
+    mut launch: Option<super::squad_launch::Launch>,
+) -> Result<McpBundle, McpError> {
     if specs.is_empty() {
         return Ok(McpBundle {
             profile,
@@ -517,7 +525,12 @@ pub fn attach_specs(
     }
     let mut servers = Vec::new();
     for (name, spec) in specs {
-        servers.push(attach_one(&name, &spec)?);
+        if name == super::squad_launch::SERVER {
+            let owner = launch.take().ok_or_else(|| McpError::message("Fresh owner grant required"))?;
+            servers.push(attach_stdio(&name, &spec, Some(owner))?);
+        } else {
+            servers.push(attach_one(&name, &spec)?);
+        }
     }
     Ok(McpBundle {
         profile,
@@ -531,8 +544,11 @@ pub(crate) fn attach_one_server(name: &str, spec: &ServerSpec) -> Result<Attache
 }
 
 fn attach_one(name: &str, spec: &ServerSpec) -> Result<AttachedServer, McpError> {
+    if name == super::squad_launch::SERVER {
+        return Err(McpError::message("Open a new approved owner session"));
+    }
     match spec.transport() {
-        "stdio" => attach_stdio(name, spec),
+        "stdio" => attach_stdio(name, spec, None),
         "http" | "sse" => {
             let (tools, client) = http::handshake_http(name, spec)?;
             Ok(AttachedServer::from_http(
@@ -549,7 +565,7 @@ fn attach_one(name: &str, spec: &ServerSpec) -> Result<AttachedServer, McpError>
     }
 }
 
-fn attach_stdio(name: &str, spec: &ServerSpec) -> Result<AttachedServer, McpError> {
+fn attach_stdio(name: &str, spec: &ServerSpec, launch: Option<super::squad_launch::Launch>) -> Result<AttachedServer, McpError> {
     #[cfg(all(any(target_os = "macos", windows), feature = "desktop"))]
     if crate::native_engine::is_embedded() {
         return Err(McpError::message("Native app stdio MCP requires an isolated worker; spawning permission-inheriting children is disabled"));
@@ -578,9 +594,14 @@ fn attach_stdio(name: &str, spec: &ServerSpec) -> Result<AttachedServer, McpErro
     }
 
     if cfg!(windows) { return Err(McpError::message("Windows stdio MCP requires an isolated worker")); }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| McpError::message(format!("mcp server \"{name}\": spawn {command}: {e}")))?;
+    let mut child = match launch {
+        #[cfg(target_os = "linux")]
+        Some(owner) => owner.spawn(&mut cmd)?,
+        #[cfg(not(target_os = "linux"))]
+        Some(_) => return Err(McpError::message("Linux owner session required")),
+        None => cmd.spawn()
+        .map_err(|e| McpError::message(format!("mcp server \"{name}\": spawn {command}: {e}")))?,
+    };
     let stdin = child
         .stdin
         .take()

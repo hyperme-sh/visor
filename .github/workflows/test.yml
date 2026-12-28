@@ -28,6 +28,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
+      - name: Squad owner host contracts
+        run: python3 -m unittest discover -s packaging/squad-owner
       - name: TEST record and promotion contracts
         run: python3 -m unittest discover -s ci/release
       - name: Native package launcher contracts

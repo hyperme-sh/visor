@@ -172,8 +172,8 @@ if __name__ == "__main__":
     try:
         if sys.argv[1] == "configure":
             files = config(sys.argv[2], json.loads(Path("/etc/hypermesh/conductor.json").read_bytes()))
-            target = Path(sys.argv[3])
-            target.mkdir(mode=0o700)
+            target = Path.home() / ".config" / "hypermesh-squad-owner"
+            target.mkdir(mode=0o700, parents=True)
             for name, value in files.items():
                 (target / name).write_text(json.dumps(value, indent=2))
         elif sys.argv[1] == "serve":

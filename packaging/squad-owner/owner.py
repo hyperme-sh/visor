@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import socket
 import stat
 import struct
@@ -81,6 +82,21 @@ def config(extension, endpoints):
     }
 
 
+def configure(extension):
+    files = config(extension, json.loads(Path("/etc/hypermesh/conductor.json").read_bytes()))
+    home = Path.home() / ".config"
+    target = home / "hypermesh-squad-owner"
+    native_dir = home / "chromium" / "NativeMessagingHosts"
+    native_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target.mkdir(mode=0o700)
+    for name, value in files.items():
+        with (target / name).open("x") as out:
+            json.dump(value, out, indent=2)
+    # Chromium reads its manifest here. Never replace another registration.
+    manifest = NATIVE + ".json"
+    (native_dir / manifest).symlink_to(target / manifest)
+
+
 def session_payload(data):
     grant = data["grant"]
     secrets = {"squad-owner-grant": json.dumps(grant, separators=(",", ":")),
@@ -106,12 +122,15 @@ def serve(data):
     sid = canonical(opened["id"])
     try:
         require(opened["mcp_servers"] == [SERVER] and opened["mcp_profile"] == SERVER)
-        with path.open("x") as out:
+        # An exclusive lock prevents another parent replacing a live binding.
+        import fcntl
+        with (runtime() / "squad-owner.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            path.unlink(missing_ok=True)
             try:
-                json.dump(dict(binding, session=sid), out)
-                out.close()
+                with path.open("x") as out:
+                    json.dump(dict(binding, session=sid), out)
                 print("ready", flush=True)
-                import select
                 select.select([sys.stdin], [], [], max(0, expiry.timestamp() - time.time()))
             finally:
                 path.unlink(missing_ok=True)
@@ -171,11 +190,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         if sys.argv[1] == "configure":
-            files = config(sys.argv[2], json.loads(Path("/etc/hypermesh/conductor.json").read_bytes()))
-            target = Path.home() / ".config" / "hypermesh-squad-owner"
-            target.mkdir(mode=0o700, parents=True)
-            for name, value in files.items():
-                (target / name).write_text(json.dumps(value, indent=2))
+            configure(sys.argv[2])
         elif sys.argv[1] == "serve":
             require(stat.S_ISFIFO(os.fstat(0).st_mode))
             line = sys.stdin.buffer.readline(32769)

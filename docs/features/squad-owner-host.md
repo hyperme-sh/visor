@@ -9,11 +9,11 @@ Use the standalone Conductor package at /usr/bin/conductor. Provision its
 managed endpoints file at /etc/hypermesh/conductor.json with the existing
 model tiers, prefix and fail-closed HTTPS AIuditor review URL. Never put
 tokens there. Install packaging/squad-owner/owner.py executable in a trusted
-location with Python 3.11+ and Zenity. Run its `configure EXTENSION_ID NEW_DIR`
+location with Python 3.11+ and Zenity. Run its `configure EXTENSION_ID`
 mode with the installed s3r.ch TEST owner extension ID. This writes an isolated
-profile and a single-extension native manifest. Register sh.hyperme.squad_owner.json
-in the user's Chromium NativeMessagingHosts directory. Start Visor with
-HYPERMESH_CONFIG_DIR set to NEW_DIR and the default private XDG runtime.
+profile and registers sh.hyperme.squad_owner.json for this extension alone
+in the user’s Chromium NativeMessagingHosts directory. Start Visor with
+HYPERMESH_CONFIG_DIR set to ~/.config/hypermesh-squad-owner and the default private XDG runtime.
 Review and approve squad-owner in the companion before use. It is never active
 by default. Existing profiles and grants are untouched.
 

@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Linux TEST host. The browser can request only the already bound read."""
 import datetime
+import fcntl
 import http.client
 import json
 import os
@@ -118,24 +119,30 @@ def serve(data):
                "source": canonical(scope["source_task_id"]), "task": canonical(grant["task_id"]),
                "expires": expiry.timestamp(), "binding": str(uuid.uuid4())}
     path = runtime() / "squad-owner.json"
-    opened = control("/session", session_payload(data))
-    sid = canonical(opened["id"])
-    try:
-        require(opened["mcp_servers"] == [SERVER] and opened["mcp_profile"] == SERVER)
-        # An exclusive lock prevents another parent replacing a live binding.
-        import fcntl
-        with (runtime() / "squad-owner.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (runtime() / "squad-owner.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        path.unlink(missing_ok=True)
+        opened = control("/session", session_payload(data))
+        sid = canonical(opened["id"])
+        try:
+            require(opened["mcp_servers"] == [SERVER] and opened["mcp_profile"] == SERVER)
+            with path.open("x") as out:
+                json.dump(dict(binding, session=sid), out)
+            print("ready", flush=True)
+            select.select([sys.stdin], [], [], max(0, expiry.timestamp() - time.time()))
+        finally:
             path.unlink(missing_ok=True)
-            try:
-                with path.open("x") as out:
-                    json.dump(dict(binding, session=sid), out)
-                print("ready", flush=True)
-                select.select([sys.stdin], [], [], max(0, expiry.timestamp() - time.time()))
-            finally:
-                path.unlink(missing_ok=True)
-    finally:
-        control("/session/" + sid)
+            control("/session/" + sid)
+
+
+def active_binding():
+    # A killed parent cannot keep a grant active via a leftover file.
+    with (runtime() / "squad-owner.lock").open("r") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return json.loads((runtime() / "squad-owner.json").read_bytes())
+    raise ValueError("owner disconnected")
 
 
 def ask(activity):
@@ -153,7 +160,7 @@ def dispatch(msg, bound):
             and msg["source"] == bound["source"])
     task = canonical(bound["task"])
     decision = "approve" if ask(task[-12:]) else "deny"
-    require(bound["expires"] > time.time())
+    require(bound["expires"] > time.time() and active_binding() == bound)
     reply = control("/session/" + canonical(bound["session"]) + "/mcp/call",
                     {"decision": decision, "server": SERVER, "tool": TOOL,
                      "arguments": {"source_task_id": canonical(bound["source"])}})
@@ -176,10 +183,9 @@ def native():
         size, = struct.unpack("=I", sys.stdin.buffer.read(4))
         require(0 < size <= 4096)
         msg = json.loads(sys.stdin.buffer.read(size))
-        path = runtime() / "squad-owner.json"
-        bound = json.loads(path.read_bytes())
+        bound = active_binding()
         result = dispatch(msg, bound)
-        require(bound == json.loads(path.read_bytes()) and bound["expires"] > time.time())
+        require(bound == active_binding() and bound["expires"] > time.time())
     except Exception:
         result = {"unavailable": True}
     raw = json.dumps(result).encode()

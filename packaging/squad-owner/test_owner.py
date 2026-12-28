@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 import uuid
@@ -11,6 +13,14 @@ class HostContract(unittest.TestCase):
         self.bound = dict(owner="principal", forum="forum", expires=4_000_000_000,
                           source=str(uuid.uuid4()), task=str(uuid.uuid4()),
                           binding=str(uuid.uuid4()), session=str(uuid.uuid4()))
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.enterContext(patch("owner.runtime", return_value=self.root))
+        self.lock = self.enterContext((self.root / "squad-owner.lock").open("a"))
+        owner.fcntl.flock(self.lock, owner.fcntl.LOCK_EX)
+        self.path = self.root / "squad-owner.json"
+        self.path.write_text(json.dumps(self.bound))
         self.read = {key: self.bound[key] for key in ("forum", "owner", "binding", "source")}
         self.read["op"] = "read"
 
@@ -52,3 +62,23 @@ class HostContract(unittest.TestCase):
         ask.assert_not_called()
         self.assertEqual(owner.dispatch(self.read, self.bound), {"denied": True})
         self.assertEqual(control.call_args.args[1]["decision"], "deny")
+
+    @patch("owner.select.select")
+    @patch("owner.control")
+    def test_parent_loss_and_replacement(self, control, wait):
+        sid = str(uuid.uuid4())
+        control.return_value = {"id": sid, "mcp_profile": owner.SERVER, "mcp_servers": [owner.SERVER]}
+        grant = {"tenant_id": sid, "task_id": self.bound["task"], "expires": "2090-01-01T00:00:00Z",
+                 "request": {"source_task_id": self.bound["source"], "forum_id": "forum"}}
+        data = {"owner": "principal", "grant": grant, "aiuditor_token": "fixture", "aiuditor_tenant": sid}
+        with self.assertRaises(BlockingIOError):
+            owner.serve(data)
+        control.assert_not_called()
+        self.lock.close()
+        with self.assertRaises(ValueError):
+            owner.active_binding()
+        wait.side_effect = lambda *_: self.assertEqual(owner.active_binding()["session"], sid)
+        owner.serve(data)
+        wait.assert_called_once()
+        self.assertFalse(self.path.exists())
+        control.assert_called_with("/session/" + sid)

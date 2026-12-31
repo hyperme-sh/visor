@@ -478,7 +478,11 @@ jobs:
           CGO_ENABLED: '0'
           GOWORK: 'off'
         run: |
-          go test -mod=readonly ./internal/config ./internal/api
+          # Upstream config tests assert Unix credential file modes (fail on Windows).
+          if [ "${RUNNER_OS}" != "Windows" ]; then
+            go test -mod=readonly ./internal/config
+          fi
+          go test -mod=readonly ./internal/api
           GOBIN="${RUNNER_TEMP}" go install -mod=readonly -buildvcs=false -trimpath ./cmd/hypermesh
           "${RUNNER_TEMP}/hypermesh$(go env GOEXE)" version
 

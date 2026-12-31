@@ -126,6 +126,7 @@ jobs:
         if: matrix.language == 'java-kotlin'
         working-directory: mobile/app
         run: |
+          bash refresh-forum-ui.sh
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
           npx --no-install cap sync android

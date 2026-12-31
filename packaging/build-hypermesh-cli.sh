@@ -29,21 +29,15 @@ build_binary() {
     fi
     (cd "$HYPERMESH_CLI_SRC" && CGO_ENABLED=0 go build -mod=readonly -buildvcs=false -trimpath -o "$output" "./$relative")
   else
-    local install_dir
-    install_dir=$(mktemp -d)
-    CGO_ENABLED=0 GOBIN="$install_dir" go install -mod=readonly -buildvcs=false -trimpath "${module}/${relative}@${tag}"
-    local name=${relative##*/}
-    if [[ -f "$install_dir/$name" ]]; then
-      mv "$install_dir/$name" "$output"
-    elif [[ -f "$install_dir/$name.exe" ]]; then
-      mv "$install_dir/$name.exe" "$output"
-    else
-      echo "go install did not produce ${name} in $install_dir" >&2
-      ls -la "$install_dir" >&2 || true
-      rm -rf "$install_dir"
-      exit 1
-    fi
-    rm -rf "$install_dir"
+    local work_dir
+    work_dir=$(mktemp -d)
+    (
+      cd "$work_dir"
+      go mod init hypermesh-cli-bundle
+      CGO_ENABLED=0 go get "${module}/${relative}@${tag}"
+      CGO_ENABLED=0 go build -mod=readonly -buildvcs=false -trimpath -o "$output" "${module}/${relative}"
+    )
+    rm -rf "$work_dir"
   fi
 }
 
@@ -60,4 +54,13 @@ if [[ ! -x "$out_dir/hypermesh" ]]; then
   echo "hypermesh CLI build did not produce $out_dir/hypermesh" >&2
   exit 1
 fi
-"$out_dir/hypermesh" version >"$out_dir/bundled-cli-version.txt"
+target_os=${GOOS:-$(go env GOHOSTOS)}
+target_arch=${GOARCH:-$(go env GOHOSTARCH)}
+if [[ "$target_os" == "$(go env GOHOSTOS)" && "$target_arch" == "$(go env GOHOSTARCH)" ]]; then
+  "$out_dir/hypermesh" version >"$out_dir/bundled-cli-version.txt"
+elif [[ -f "$out_dir/bundled-cli-release-tag.txt" ]]; then
+  printf 'hypermesh %s\n' "$(cat "$out_dir/bundled-cli-release-tag.txt")" >"$out_dir/bundled-cli-version.txt"
+else
+  echo "cross-built hypermesh requires bundled-cli-release-tag.txt for metadata" >&2
+  exit 1
+fi

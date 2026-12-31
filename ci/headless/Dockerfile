@@ -2,7 +2,7 @@
 ARG CLOUD_BASE=debian:trixie-slim
 # Native, static Conductor built from the latest hyperme-sh/conductor release.
 FROM golang:1.27.5-alpine AS conductor
-RUN apk add --no-cache bash curl python3
+RUN apk add --no-cache bash curl git python3
 COPY packaging/first-party-release.sh packaging/build-conductor.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/first-party-release.sh /usr/local/bin/build-conductor.sh
 RUN mkdir -p /bundle /source && \

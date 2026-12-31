@@ -8,7 +8,7 @@ WORKDIR /out
 RUN build-hypermesh-cli.sh /out && \
     tag="$(cat /out/bundled-cli-release-tag.txt)" && \
     cd /tmp && go mod init visor-cli-smoke && \
-    CGO_ENABLED=0 go get -mod=readonly "github.com/hyperme-sh/hypermesh-cli@${tag}" && \
+    CGO_ENABLED=0 go get "github.com/hyperme-sh/hypermesh-cli@${tag}" && \
     CGO_ENABLED=0 go test -mod=readonly github.com/hyperme-sh/hypermesh-cli/internal/config && \
     /out/hypermesh --help
 FROM rust:1.100.1-bookworm AS toolchain

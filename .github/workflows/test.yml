@@ -460,24 +460,26 @@ jobs:
       - id: bundled_cli_release
         shell: bash
         run: echo "tag=$(bash packaging/first-party-release.sh latest-tag hyperme-sh cli)" >> "$GITHUB_OUTPUT"
+      - name: Check out the bundled CLI source
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: hyperme-sh/cli
+          ref: ${{ steps.bundled_cli_release.outputs.tag }}
+          path: .ci-fixtures/hypermesh-cli
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version: '1.26.x'
           cache: false
       - name: Current Hypermesh CLI unit contracts
         shell: bash
+        working-directory: .ci-fixtures/hypermesh-cli
         env:
           CGO_ENABLED: '0'
           GOWORK: 'off'
-          CLI_TAG: ${{ steps.bundled_cli_release.outputs.tag }}
         run: |
-          work=$(mktemp -d)
-          cd "$work"
-          go mod init hypermesh-cli-contract
-          go get "github.com/hyperme-sh/hypermesh-cli@${CLI_TAG}"
-          go test -mod=readonly github.com/hyperme-sh/hypermesh-cli/internal/config
-          go test -mod=readonly github.com/hyperme-sh/hypermesh-cli/internal/api
-          GOBIN="${RUNNER_TEMP}" go install -mod=readonly -buildvcs=false -trimpath "github.com/hyperme-sh/hypermesh-cli/cmd/hypermesh@${CLI_TAG}"
+          go test -mod=readonly ./internal/config ./internal/api
+          GOBIN="${RUNNER_TEMP}" go install -mod=readonly -buildvcs=false -trimpath ./cmd/hypermesh
           "${RUNNER_TEMP}/hypermesh$(go env GOEXE)" version
 
   native-mcp-discovery:

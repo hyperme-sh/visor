@@ -198,12 +198,11 @@ impl Config {
                 attempted: AtomicBool::new(false),
                 result: Mutex::new(None),
             });
-            let client = Client::with_options(ClientOptions {
-                dsn: Some(self.dsn.clone()),
-                transport: Some(Arc::new(transport.clone())),
-                default_integrations: false,
-                ..Default::default()
-            });
+            let mut options = ClientOptions::default();
+            options.dsn = Some(self.dsn.clone());
+            options.transport = Some(Arc::new(transport.clone()));
+            options.default_integrations = false;
+            let client = Client::with_options(options);
             client.send_envelope(envelope);
             let result = transport
                 .result

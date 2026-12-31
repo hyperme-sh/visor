@@ -60,7 +60,7 @@ DSN; do not put its value in code, issues, logs or the preview. The preview show
 only the credential-free envelope endpoint. There is no custom ingestion API or
 manually issued JWT. Missing config disables this path; invalid config fails shut.
 
-The sender uses the Sentry core SDK with a synchronous single-attempt transport.
+The sender uses the Sentry core SDK (0.49.6) without default integrations with a synchronous single-attempt transport.
 It sends the exact approved JSON in a standard Sentry event envelope, without SDK
 enrichment or attachments. It authenticates with the DSN via `X-Sentry-Auth`,
 rejects hosted Sentry domains, disables redirects and environment proxies, and

@@ -18,12 +18,6 @@ if ! command -v go >/dev/null 2>&1; then
   exit 1
 fi
 
-cli_src="${HYPERMESH_CLI_SRC:-$root/third_party/hypermesh-cli}"
-if [[ ! -f "$cli_src/go.mod" ]]; then
-  echo "hypermesh-cli sources not found at $cli_src" >&2
-  exit 1
-fi
-
 cargo_version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
 if [[ -z "$cargo_version" ]]; then
   echo "Cargo.toml has no version" >&2
@@ -69,18 +63,6 @@ esac
 
 mkdir -p dist
 find dist -mindepth 1 -delete
-
-# Pin the public source and its bytes independently of the Visor version.
-conductor_revision=7545fc2eded4429a2bfa14fdc9b44f8a5f3a6663
-conductor_sha256=80014b6b65d3eb10f83568043e0e3090db04534034ce11fb27b2f86dda5b5905
-conductor_src=$(mktemp -d)
-trap 'rm -rf -- "$conductor_src"' EXIT
-curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-  "https://codeload.github.com/hyperme-sh/conductor/tar.gz/$conductor_revision" \
-  -o "$conductor_src/source.tar.gz"
-echo "$conductor_sha256  $conductor_src/source.tar.gz" | sha256sum --check --status
-tar --extract --gzip --file="$conductor_src/source.tar.gz" --directory="$conductor_src" --strip-components=1
-export CONDUCTOR_LICENSE="$conductor_src/LICENSE"
 
 for target in "${targets[@]}"; do
   case "$target" in
@@ -137,17 +119,18 @@ for target in "${targets[@]}"; do
     x86_64) goarch=amd64 ;;
     aarch64) goarch=arm64 ;;
   esac
-  cli_bin="target/nfpm/hypermesh-${asset_arch}"
-  hm_bin="target/nfpm/hm-${asset_arch}"
-  mkdir -p target/nfpm
-  (
-    cd "$cli_src"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" go build -mod=readonly -trimpath -o "$root/$cli_bin" ./cmd/hypermesh
-    CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" go build -mod=readonly -trimpath -o "$root/$hm_bin" ./cmd/hm
-  )
+  cli_stage="target/nfpm/cli-${asset_arch}"
+  conductor_stage="target/nfpm/conductor-${asset_arch}"
+  mkdir -p target/nfpm "$cli_stage" "$conductor_stage"
+  GOOS=linux GOARCH="$goarch" bash "$root/packaging/build-hypermesh-cli.sh" "$root/$cli_stage"
+  cli_bin="$root/$cli_stage/hypermesh"
+  hm_bin="$root/$cli_stage/hm"
+  CLI_BUNDLED_VERSION_FILE="$root/$cli_stage/bundled-cli-version.txt"
 
-  export CONDUCTOR_BIN="$root/target/nfpm/conductor-$asset_arch"
-  (cd "$conductor_src" && CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" go build -buildvcs=false -mod=readonly -trimpath -o "$CONDUCTOR_BIN" ./cmd/conductor)
+  GOOS=linux GOARCH="$goarch" bash "$root/packaging/build-conductor.sh" "$root/$conductor_stage/conductor"
+  export CONDUCTOR_BIN="$root/$conductor_stage/conductor"
+  export CONDUCTOR_LICENSE="$root/$conductor_stage/conductor-LICENSE"
+  export CONDUCTOR_BUNDLED_VERSION_FILE="$root/$conductor_stage/bundled-conductor-version.txt"
   file -b "$CONDUCTOR_BIN" | grep -q "$elf_needle"
 
   if ! file -b "$raw" | grep -q "$elf_needle"; then
@@ -158,15 +141,17 @@ for target in "${targets[@]}"; do
 
   sdk_var="HYPERMESH_CRASH_SDK_${asset_arch^^}"
   sdk=${!sdk_var:?Matching native crash SDK artifact is required}
-  export CRASH_SDK="$conductor_src/crash-sdk-$asset_arch"
+  export CRASH_SDK="$root/target/nfpm/crash-sdk-$asset_arch"
   python3 native/crash/stage-runtime.py "$sdk" "$CRASH_SDK" --platform linux --revision "$(git rev-parse HEAD)"
 
   deb="dist/hypermesh-visor-${asset_arch}.deb"
   rpm="dist/hypermesh-visor-${asset_arch}.rpm"
   VISOR_BIN="$raw" COMPANION_BIN="$companion" DESKTOP_MCP_BIN="$desktop_mcp" CLI_BIN="$cli_bin" HM_BIN="$hm_bin" \
+    CLI_BUNDLED_VERSION_FILE="$CLI_BUNDLED_VERSION_FILE" CONDUCTOR_BUNDLED_VERSION_FILE="$CONDUCTOR_BUNDLED_VERSION_FILE" \
     VERSION="$version" NFPM_ARCH="$deb_arch" \
     nfpm package --config packaging/nfpm.yaml --packager deb --target "$deb"
   VISOR_BIN="$raw" COMPANION_BIN="$companion" DESKTOP_MCP_BIN="$desktop_mcp" CLI_BIN="$cli_bin" HM_BIN="$hm_bin" \
+    CLI_BUNDLED_VERSION_FILE="$CLI_BUNDLED_VERSION_FILE" CONDUCTOR_BUNDLED_VERSION_FILE="$CONDUCTOR_BUNDLED_VERSION_FILE" \
     VERSION="$version" NFPM_ARCH="$deb_arch" \
     nfpm package --config packaging/nfpm.yaml --packager rpm --target "$rpm"
 
@@ -182,7 +167,7 @@ for target in "${targets[@]}"; do
     exit 1
   fi
   if [[ "$target" == "$host_target" ]]; then
-    package_root="$conductor_src/installed-$deb_arch"
+    package_root="$root/target/nfpm/installed-$deb_arch"
     dpkg-deb -x "$deb" "$package_root"
     python3 ci/check-conductor-recipe.py "$package_root/usr/lib/hypermesh-visor/conductor" "$package_root/usr/bin/hypermesh-visor"
   fi

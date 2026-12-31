@@ -35,10 +35,10 @@ bin/hypermesh-visor
 ```
 
 The checksums identify the downloaded bytes; they do not authenticate the publisher.
-`source-revision` identifies the Visor source built by CI. Conductor's source
-revision and verified archive checksum are recorded in
-`conductor-source-revision` and `conductor-source-archive.sha256`; its executable
-is covered by the same file manifest. Keep the directory together.
+`source-revision` identifies the Visor source built by CI. The bundled Hypermesh
+CLI and Conductor release versions are recorded in
+`bundled-hypermesh-cli-version.txt`, `bundled-conductor-release-tag.txt`, and
+`bundled-conductor-version.txt`. Keep the directory together.
 Run `bin/hypermesh` for the CLI, or configure an external MCP client to execute the
 absolute path to `bin/hypermesh-desktop-mcp`. These launchers default to the native
 app's local control socket directory. An explicit `HYPERMESH_RUNTIME_DIR` remains

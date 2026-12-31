@@ -158,8 +158,8 @@ owner and access list before sending the request. It does not fall back to TCP.
 Use the normal CLI renter authentication configuration; credentials stay out of
 terminal arguments. Windows terminal launch actions are still tracked in #89.
 
-The CLI source is Visor's existing `third_party/hypermesh-cli` snapshot, including
-its local-session API changes; it is not replaced by the separate upstream CLI.
+The bundle builds `hypermesh` from the latest `hyperme-sh/cli` semver release and
+records `bundled-cli-version.txt` beside the executable.
 
 ## Per-user development installer
 

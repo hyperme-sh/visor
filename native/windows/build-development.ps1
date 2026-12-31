@@ -17,38 +17,27 @@ if ($LASTEXITCODE -ne 0) { throw 'Native companion build failed' }
 Copy-Item -LiteralPath target/debug/hypermesh_visor.dll -Destination $out
 Copy-Item -LiteralPath target/debug/hypermesh-acp.exe -Destination $out
 Copy-Item -LiteralPath target/debug/hypermesh-desktop-mcp-client.exe -Destination (Join-Path $out 'hypermesh-desktop-mcp.exe')
-Push-Location third_party/hypermesh-cli
-try {
-    & go build -mod=readonly -buildvcs=false -trimpath -o (Join-Path $out 'hypermesh.exe') ./cmd/hypermesh
-    if ($LASTEXITCODE -ne 0) { throw 'Bundled CLI build failed' }
-} finally { Pop-Location }
+$cliStage = Join-Path $out '.build-cli'
+New-Item -ItemType Directory -Path $cliStage -Force | Out-Null
+& bash "$repo/packaging/build-hypermesh-cli.sh" $cliStage
+if ($LASTEXITCODE -ne 0) { throw 'Bundled CLI build failed' }
+Copy-Item -LiteralPath (Join-Path $cliStage 'bundled-cli-version.txt') -Destination $out
+$cliBuilt = Get-ChildItem -LiteralPath $cliStage -File | Where-Object { $_.Name -like 'hypermesh*' -and $_.Name -notlike '*.txt' } | Select-Object -First 1
+if (-not $cliBuilt) { throw 'Bundled CLI binary is missing' }
+Copy-Item -LiteralPath $cliBuilt.FullName -Destination (Join-Path $out 'hypermesh.exe')
 Push-Location native/windows/launcher
 try {
     & go build -mod=readonly -buildvcs=false -trimpath -ldflags '-H windowsgui' -o (Join-Path $out 'hypermesh-visor.exe') .
     if ($LASTEXITCODE -ne 0) { throw 'Windows launcher build failed' }
 } finally { Pop-Location }
-$revision = '71ec23aa1646b4533e42b2d8296871e65d5e93b9'
-$digest = '216153e77d2f823d84430c2ea52e55953a6c9989d4b4c64563da19cc765498b7'
-$source = Join-Path ([IO.Path]::GetTempPath()) ('visor-conductor-' + [guid]::NewGuid())
-New-Item -ItemType Directory -Path $source | Out-Null
-try {
-    $archive = Join-Path $source 'source.tar.gz'
-    Invoke-WebRequest -Uri "https://codeload.github.com/hyperme-sh/conductor/tar.gz/$revision" -OutFile $archive
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) { throw 'Conductor source checksum mismatch' }
-    & tar -xzf $archive --strip-components=1 -C $source
-    if ($LASTEXITCODE -ne 0) { throw 'Conductor source extraction failed' }
-    $previousCgo = $env:CGO_ENABLED
-    Push-Location $source
-    try {
-        $env:CGO_ENABLED = '0'
-        & go build -mod=readonly -buildvcs=false -trimpath -o (Join-Path $out 'conductor.exe') ./cmd/conductor
-        if ($LASTEXITCODE -ne 0) { throw 'Conductor build failed' }
-    } finally {
-        Pop-Location
-        if ($null -eq $previousCgo) { Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue } else { $env:CGO_ENABLED = $previousCgo }
-    }
-} finally { Remove-Item -LiteralPath $source -Recurse -Force }
-$revision | Set-Content (Join-Path $out 'conductor-source-revision.txt') -Encoding ascii
+$conductorStage = Join-Path $out '.build-conductor'
+New-Item -ItemType Directory -Path $conductorStage -Force | Out-Null
+& bash "$repo/packaging/build-conductor.sh" (Join-Path $conductorStage 'conductor')
+if ($LASTEXITCODE -ne 0) { throw 'Conductor build failed' }
+Copy-Item -LiteralPath (Join-Path $conductorStage 'bundled-conductor-version.txt'), (Join-Path $conductorStage 'bundled-conductor-release-tag.txt') -Destination $out
+$conductorBuilt = Get-ChildItem -LiteralPath $conductorStage -File | Where-Object { $_.Name -like 'conductor*' -and $_.Name -notlike '*.txt' } | Select-Object -First 1
+if (-not $conductorBuilt) { throw 'Bundled Conductor binary is missing' }
+Copy-Item -LiteralPath $conductorBuilt.FullName -Destination (Join-Path $out 'conductor.exe')
 & git rev-parse HEAD | Set-Content (Join-Path $out 'visor-source-revision.txt') -Encoding ascii
 'Unsigned development bundle. Native signing remains deferred.' | Set-Content (Join-Path $out 'UNSIGNED.txt') -Encoding ascii
 Copy-Item -LiteralPath native/windows/README.md -Destination (Join-Path $out 'README.md')

@@ -37,7 +37,7 @@ def verify(root):
         raise ValueError('Bundle checksum mismatch')
     if not re.fullmatch(r'[a-f0-9]{40}\n', (root/'source-revision').read_text()):
         raise ValueError('Invalid source revision')
-    verify_conductor_source(root)
+    verify_bundled_first_party(root)
     info = plistlib.loads((root/APP/'Info.plist').read_bytes())
     assert info['CFBundleIdentifier'] == 'sh.hyperme.visor.development'
     assert info['CFBundleVersion'] == '1'
@@ -65,28 +65,28 @@ def verify(root):
                 raise ValueError('Missing native companion frame')
 
 
-def verify_conductor_source(root):
-    if not re.fullmatch(r'[a-f0-9]{40}\n', (root/'conductor-source-revision').read_text()):
-        raise ValueError('Invalid Conductor source revision')
-    if not re.fullmatch(r'[a-f0-9]{64}\n', (root/'conductor-source-archive.sha256').read_text()):
-        raise ValueError('Invalid Conductor source archive checksum')
+def verify_bundled_first_party(root):
+    cli_version = (root/'bundled-hypermesh-cli-version.txt').read_text()
+    if not cli_version.startswith('hypermesh '):
+        raise ValueError('Missing bundled Hypermesh CLI version output')
+    conductor_tag = (root/'bundled-conductor-release-tag.txt').read_text().strip()
+    if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', conductor_tag):
+        raise ValueError('Invalid bundled Conductor release tag')
+    conductor_version = (root/'bundled-conductor-version.txt').read_text()
+    if conductor_tag not in conductor_version:
+        raise ValueError('Bundled Conductor version metadata mismatch')
 
 
 class LauncherContracts(unittest.TestCase):
-    def test_conductor_source_metadata_is_required_and_bounded(self):
+    def test_bundled_first_party_metadata_is_required(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.assertRaises(FileNotFoundError):
-                verify_conductor_source(root)
-            (root/'conductor-source-revision').write_text('a'*40+'\n')
-            (root/'conductor-source-archive.sha256').write_text('b'*64+'\n')
-            verify_conductor_source(root)
-            for name in ['conductor-source-revision', 'conductor-source-archive.sha256']:
-                original = (root/name).read_text()
-                (root/name).write_text('unverified\n')
-                with self.assertRaises(ValueError):
-                    verify_conductor_source(root)
-                (root/name).write_text(original)
+                verify_bundled_first_party(root)
+            (root/'bundled-hypermesh-cli-version.txt').write_text('hypermesh v0.1.3\n')
+            (root/'bundled-conductor-release-tag.txt').write_text('v0.1.0\n')
+            (root/'bundled-conductor-version.txt').write_text('conductor v0.1.0\n')
+            verify_bundled_first_party(root)
 
     def test_native_mascot_source_frames_exist(self):
         assets = Path(__file__).resolve().parents[2]/'companion/assets/states'

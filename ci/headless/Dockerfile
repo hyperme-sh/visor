@@ -1,17 +1,15 @@
 # Debian profile shares the stock distribution baseline used by container/Dockerfile.
 ARG CLOUD_BASE=debian:trixie-slim
-ARG CONDUCTOR_TAG=v0.1.0
-# Native, static Conductor built from a verified release source archive.
+# Native, static Conductor built from the latest hyperme-sh/conductor release.
 FROM golang:1.27.5-alpine AS conductor
-ARG CONDUCTOR_TAG
-RUN apk add --no-cache curl
-WORKDIR /source
-RUN curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-      "https://codeload.github.com/hyperme-sh/conductor/tar.gz/refs/tags/${CONDUCTOR_TAG}" -o source.tar.gz && \
-    echo 'ce419c068184456bc4301482b523680eea717c4286ce9712630d3cd9cfe9ea5c  source.tar.gz' | sha256sum -c - && \
-    tar xzf source.tar.gz --strip-components=1 && \
-    CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -o /conductor ./cmd/conductor && \
-    /conductor help | grep -F capability-review
+RUN apk add --no-cache bash curl python3
+COPY packaging/first-party-release.sh packaging/build-conductor.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/first-party-release.sh /usr/local/bin/build-conductor.sh
+RUN mkdir -p /bundle /source && \
+    build-conductor.sh /bundle/conductor && \
+    cp /bundle/conductor-LICENSE /source/LICENSE && \
+    /bundle/conductor help | grep -F capability-review && \
+    cp /bundle/bundled-conductor-release-tag.txt /conductor-release-tag.txt
 FROM ghcr.io/goreleaser/nfpm:v2.49.2 AS nfpm
 # Native musl unit/build lane; no emulation or desktop processes.
 FROM rust:1.100.1-alpine3.22 AS build
@@ -29,14 +27,14 @@ COPY native/crash/retention native/crash/retention
 COPY inverse-client inverse-client
 COPY companion companion
 COPY shared shared
-COPY third_party third_party
 COPY tests tests
 COPY ci ci
 COPY packaging packaging
 COPY docs/headless.md docs/headless.md
 COPY docs/host-health.md docs/host-health.md
-COPY --from=conductor /conductor /bundle/conductor
+COPY --from=conductor /bundle/conductor /bundle/conductor
 COPY --from=conductor /source/LICENSE /bundle/conductor-LICENSE
+COPY --from=conductor /conductor-release-tag.txt /conductor-release-tag.txt
 COPY --from=nfpm /usr/bin/nfpm /usr/local/bin/nfpm
 RUN cargo tree --locked -p hypermesh-visor --no-default-features --features headless --prefix none > /tmp/dependencies && \
     ! grep -E '^(x11rb|zbus|keyring|secret-service) ' /tmp/dependencies
@@ -45,9 +43,8 @@ RUN cargo test --locked -p hypermesh-session --no-default-features --lib && \
     cargo build --release --locked -p hypermesh-visor --no-default-features --features headless
 RUN readelf -l target/release/hypermesh-visor > /tmp/program-headers && ! grep -q INTERP /tmp/program-headers
 ARG SOURCE_REVISION
-ARG CONDUCTOR_TAG
 RUN readelf -l /bundle/conductor > /tmp/conductor-headers && ! grep -q INTERP /tmp/conductor-headers
-RUN EXPECTED_ARCH="$EXPECTED_ARCH" SOURCE_REVISION="$SOURCE_REVISION" CONDUCTOR_TAG="$CONDUCTOR_TAG" sh packaging/headless/package.sh
+RUN EXPECTED_ARCH="$EXPECTED_ARCH" SOURCE_REVISION="$SOURCE_REVISION" CONDUCTOR_TAG="$(cat /conductor-release-tag.txt)" sh packaging/headless/package.sh
 # Optional runtime target; retains no compiler, desktop or D-Bus packages.
 FROM alpine:3.25 AS runtime
 COPY --from=build /output/*.apk /tmp/
@@ -79,7 +76,7 @@ RUN set -eu; \
     printf 'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/%s/ trixie main\ndeb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/%s/ trixie-security main\n' \
       "$DEBIAN_SNAPSHOT" "$DEBIAN_SNAPSHOT" > /etc/apt/sources.list; \
     apt-get -o Acquire::ForceIPv4=true -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any -o Acquire::https::CaInfo=/etc/ssl/certs/ca-certificates.crt update; \
-    apt-get -o Acquire::ForceIPv4=true -o Acquire::https::Timeout=30 -o Acquire::https::CaInfo=/etc/ssl/certs/ca-certificates.crt install -y --no-install-recommends ca-certificates; \
+    apt-get -o Acquire::ForceIPv4=true -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any -o Acquire::https::CaInfo=/etc/ssl/certs/ca-certificates.crt install -y --no-install-recommends ca-certificates; \
     cd /tmp/visor-package; \
     awk '$2 ~ /[.]deb$/ || $2 == "build.txt"' checksums.txt > cloud-checksums.txt; \
     test "$(wc -l < cloud-checksums.txt)" -eq 2; \
@@ -106,7 +103,7 @@ USER root
 LABEL sh.hyperme.visor.profile="coding-v1"
 RUN set -eu; \
     apt-get -o Acquire::ForceIPv4=true -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any -o Acquire::https::CaInfo=/etc/ssl/certs/ca-certificates.crt update; \
-    apt-get -o Acquire::ForceIPv4=true -o Acquire::https::Timeout=30 -o Acquire::https::CaInfo=/etc/ssl/certs/ca-certificates.crt install -y --no-install-recommends git shellcheck; \
+    apt-get -o Acquire::ForceIPv4=true -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any -o Acquire::https::CaInfo=/etc/ssl/certs/ca-certificates.crt install -y --no-install-recommends git shellcheck; \
     rm -rf /var/lib/apt/lists/*; \
     sh /usr/local/libexec/visor-package-inventory
 USER 1000:1000

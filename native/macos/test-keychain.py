@@ -256,5 +256,7 @@ class CleanupContracts(unittest.TestCase):
 if __name__ == '__main__':
     if sys.argv[1:] == ['--self-test']:
         unittest.main(argv=[sys.argv[0]])
-    else:
-        main()
+    raise SystemExit(
+        'The hyperme-sh/cli release no longer ships internal/session keyring storage; '
+        'run --self-test for runner cleanup contracts only.'
+    )

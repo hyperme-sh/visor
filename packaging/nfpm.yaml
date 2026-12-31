@@ -41,6 +41,16 @@ contents:
     expand: true
     file_info:
       mode: 0644
+  - src: ${CLI_BUNDLED_VERSION_FILE}
+    dst: /usr/share/doc/hypermesh-visor/bundled-hypermesh-cli-version.txt
+    expand: true
+    file_info:
+      mode: 0644
+  - src: ${CONDUCTOR_BUNDLED_VERSION_FILE}
+    dst: /usr/share/doc/hypermesh-visor/bundled-conductor-version.txt
+    expand: true
+    file_info:
+      mode: 0644
   - src: ${VISOR_BIN}
     dst: /usr/bin/hypermesh-visor
     expand: true

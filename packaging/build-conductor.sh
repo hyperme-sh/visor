@@ -2,7 +2,17 @@
 # Build conductor from the latest hyperme-sh/conductor release. Optional CONDUCTOR_SRC overrides.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+first_party_release() {
+  if [[ -x "$script_dir/first-party-release.sh" ]]; then
+    "$script_dir/first-party-release.sh" "$@"
+  elif [[ -x "$script_dir/../packaging/first-party-release.sh" ]]; then
+    "$script_dir/../packaging/first-party-release.sh" "$@"
+  else
+    echo "first-party-release.sh is required" >&2
+    exit 1
+  fi
+}
 out_bin=${1:?output binary path is required}
 mkdir -p "$(dirname "$out_bin")"
 
@@ -17,10 +27,10 @@ if [[ -n "${CONDUCTOR_SRC:-}" ]]; then
   fi
   src_dir=$(cd "$CONDUCTOR_SRC" && pwd)
 else
-  tag=$("$root/packaging/first-party-release.sh" latest-tag hyperme-sh conductor)
+  tag=$(first_party_release latest-tag hyperme-sh conductor)
   src_dir=$(mktemp -d)
   trap 'rm -rf -- "$src_dir"' EXIT
-  "$root/packaging/first-party-release.sh" fetch-source hyperme-sh conductor "$tag" "$src_dir"
+  first_party_release fetch-source hyperme-sh conductor "$tag" "$src_dir"
 fi
 
 export CONDUCTOR_LICENSE="$src_dir/LICENSE"

@@ -2,7 +2,17 @@
 # Build hypermesh and hm for packaging. Optional HYPERMESH_CLI_SRC overrides sources.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+first_party_release() {
+  if [[ -x "$script_dir/first-party-release.sh" ]]; then
+    "$script_dir/first-party-release.sh" "$@"
+  elif [[ -x "$script_dir/../packaging/first-party-release.sh" ]]; then
+    "$script_dir/../packaging/first-party-release.sh" "$@"
+  else
+    echo "first-party-release.sh is required" >&2
+    exit 1
+  fi
+}
 out_dir=${1:?output directory is required}
 mkdir -p "$out_dir"
 
@@ -40,7 +50,7 @@ build_binary() {
 if [[ -n "${HYPERMESH_CLI_SRC:-}" ]]; then
   :
 else
-  tag=$("$root/packaging/first-party-release.sh" latest-tag hyperme-sh cli)
+  tag=$(first_party_release latest-tag hyperme-sh cli)
   printf '%s\n' "$tag" >"$out_dir/bundled-cli-release-tag.txt"
 fi
 build_binary cmd/hypermesh "$out_dir/hypermesh"

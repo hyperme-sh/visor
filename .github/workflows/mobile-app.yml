@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Resolve shared forum UI from latest s3r.ch release
-        run: bash mobile/app/refresh-forum-ui.sh
+        run: bash refresh-forum-ui.sh
       - uses: actions/setup-node@v7
         with:
           node-version: '24'

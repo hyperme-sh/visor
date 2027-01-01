@@ -48,6 +48,8 @@ jobs:
         run: python3 ci/display/test-mcp-http-fixture.py
       - name: Check display typing interruption observer
         run: python3 ci/display/test-interrupt-type.py
+      - name: Check menu click targeting after resize
+        run: bash ci/display/test-menu-toggle.sh
       - run: cargo test --locked --workspace
       - name: GlitchTip fake Sentry endpoint contract
         run: cargo test --locked --lib crash_upload::tests::fake_sentry_endpoint_contract -- --ignored --exact

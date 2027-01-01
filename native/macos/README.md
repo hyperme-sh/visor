@@ -21,6 +21,9 @@ architecture; it is not a universal or backwards-compatible release bundle.
 
 ## Development installation
 
+Building the bundled Hypermesh CLI requires Go 1.26 or later. CI uses the
+latest Go 1.26 patch on both Intel and Apple silicon runners.
+
 An operator can build and install with:
 
 ```sh

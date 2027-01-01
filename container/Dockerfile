@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 ARG RUNTIME_BASE=debian:trixie-slim
 FROM golang:1.27.5-alpine AS cli
-WORKDIR /cli
-COPY third_party/hypermesh-cli ./
-RUN CGO_ENABLED=0 go test -mod=readonly ./... && \
-    CGO_ENABLED=0 go build -mod=readonly -buildvcs=false -trimpath -o /out/hypermesh ./cmd/hypermesh && \
-    /out/hypermesh --help
+RUN apk add --no-cache bash curl git python3
+COPY packaging/first-party-release.sh packaging/build-hypermesh-cli.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/first-party-release.sh /usr/local/bin/build-hypermesh-cli.sh
+WORKDIR /out
+RUN build-hypermesh-cli.sh /out && /out/hypermesh --help
 FROM rust:1.100.1-bookworm AS toolchain
 FROM toolchain AS build
 WORKDIR /src
@@ -19,7 +19,6 @@ COPY native/crash/retention native/crash/retention
 COPY inverse-client inverse-client
 COPY companion companion
 COPY shared shared
-COPY third_party third_party
 COPY tests tests
 RUN cargo build --locked --release --workspace
 
@@ -68,10 +67,12 @@ RUN rm -f /etc/apt/sources.list.d/debian.sources && \
 COPY --from=build /src/target/release/hypermesh-visor /src/target/release/hypermesh-companion /src/target/release/hypermesh-desktop-mcp /src/target/release/hypermesh-acp /usr/local/bin/
 COPY --from=github-issue-plugin --chmod=0444 /bundle/github-issue.visor-plugin /usr/local/share/hypermesh-visor/plugins/github-issue.visor-plugin
 COPY --from=cli /out/hypermesh /usr/local/bin/hypermesh
+RUN install -d /usr/share/doc/hypermesh-cli
+COPY --from=cli /out/bundled-cli-version.txt /usr/share/doc/hypermesh-cli/bundled-version.txt
+COPY --from=cli /out/bundled-cli-release-tag.txt /usr/share/doc/hypermesh-cli/bundled-release-tag.txt
 COPY --from=crash-sdk /crash-runtime /usr/local/lib/hypermesh-visor/crash-sdk
 RUN ldd /usr/local/lib/hypermesh-visor/crash-sdk/bin/crashpad_handler > /tmp/crash-dependencies && \
     ! grep -q 'not found' /tmp/crash-dependencies && rm /tmp/crash-dependencies
-COPY third_party/hypermesh-cli/VENDOR_REV /usr/share/doc/hypermesh-cli/VENDOR_REV
 RUN install -d -o bot -g resources -m 2770 /resources/share
 COPY container/entrypoint.py /usr/local/bin/visor-container
 COPY container/unattended.py /usr/local/bin/visor_unattended.py

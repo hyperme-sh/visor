@@ -2,6 +2,7 @@
 # Build and check the ad-hoc signed native archive used by CI and GitHub Releases.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+root=$PWD
 output=${1:?Usage: package-development.sh OUTPUT_DIRECTORY}
 [[ ! -e "$output" ]] || { echo 'Output already exists' >&2; exit 1; }
 arch=$(uname -m)
@@ -17,21 +18,17 @@ cargo build --locked --bin hypermesh-desktop-mcp
 cp target/debug/hypermesh-desktop-mcp "$bundle/libexec/"
 cargo build --locked -p hypermesh-visor-client --bin hypermesh-acp
 cp target/debug/hypermesh-acp "$bundle/libexec/"
-# Resolve the destination before entering the vendored CLI source directory.
 bundle=$(cd "$bundle" && pwd)
-(cd third_party/hypermesh-cli && CGO_ENABLED=0 go build -mod=readonly -buildvcs=false -trimpath -o "$bundle/libexec/hypermesh" ./cmd/hypermesh)
-# Match the verified Conductor source used by the Linux downloads.
-conductor_revision=$(sed -n 's/^conductor_revision=//p' packaging/package.sh)
-conductor_sha256=$(sed -n 's/^conductor_sha256=//p' packaging/package.sh)
-[[ $conductor_revision =~ ^[a-f0-9]{40}$ && $conductor_sha256 =~ ^[a-f0-9]{64}$ ]] || { echo 'Invalid Conductor source pin' >&2; exit 1; }
-source_dir=$(mktemp -d)
-trap 'rm -rf "$source_dir"' EXIT
-curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location "https://codeload.github.com/hyperme-sh/conductor/tar.gz/$conductor_revision" -o "$source_dir/source.tar.gz"
-printf '%s  %s\n' "$conductor_sha256" "$source_dir/source.tar.gz" | shasum -a 256 -c -
-tar -xzf "$source_dir/source.tar.gz" -C "$source_dir" --strip-components=1
-(cd "$source_dir" && CGO_ENABLED=0 go build -mod=readonly -buildvcs=false -trimpath -o "$bundle/libexec/conductor" ./cmd/conductor)
-printf '%s\n' "$conductor_revision" > "$bundle/conductor-source-revision"
-printf '%s\n' "$conductor_sha256" > "$bundle/conductor-source-archive.sha256"
+cli_stage="$bundle/.build/cli"
+conductor_stage="$bundle/.build/conductor"
+mkdir -p "$cli_stage" "$conductor_stage"
+bash "$root/packaging/build-hypermesh-cli.sh" "$cli_stage"
+cp "$cli_stage/hypermesh" "$bundle/libexec/hypermesh"
+cp "$cli_stage/bundled-cli-version.txt" "$bundle/bundled-hypermesh-cli-version.txt"
+bash "$root/packaging/build-conductor.sh" "$conductor_stage/conductor"
+cp "$conductor_stage/conductor" "$bundle/libexec/conductor"
+cp "$conductor_stage/bundled-conductor-release-tag.txt" "$bundle/bundled-conductor-release-tag.txt"
+cp "$conductor_stage/bundled-conductor-version.txt" "$bundle/bundled-conductor-version.txt"
 swiftc -O -target "$arch-apple-macos$MACOSX_DEPLOYMENT_TARGET" native/macos/Launcher.swift -o "$bundle/libexec/hypermesh-visor"
 codesign --force --sign - --options runtime --identifier sh.hyperme.visor.launcher "$bundle/libexec/hypermesh-visor"
 "$bundle/libexec/hypermesh-visor" --self-test

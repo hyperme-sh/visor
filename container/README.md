@@ -32,9 +32,11 @@ is `/usr/local/bin/hypermesh-desktop-mcp`. The bundled Go CLI is
 control socket by default. For example, `docker compose -p visor -f
 container/compose.yaml exec -T writer hypermesh --help` lists its commands.
 Run a bot's CLI in that bot's container, never by sharing its socket or home.
-The CLI is built from the vendored source recorded in
-`/usr/share/doc/hypermesh-cli/VENDOR_REV`, with a read-only module lock and no CGO.
-Native image builds run its unit/contract tests and executable help check.
+The CLI is built from the latest `hyperme-sh/cli` semver release at image build time.
+Its `hypermesh version` output is recorded in
+`/usr/share/doc/hypermesh-cli/bundled-version.txt` with the release tag in
+`bundled-release-tag.txt`. Native image builds run package unit tests and an
+executable help check against that resolved release.
 
 Homes survive container recreation. The shared exchange is **ephemeral**, limited
 to 256 MiB, and may disappear when unmounted. For durable sharing, provision a

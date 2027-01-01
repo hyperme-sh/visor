@@ -84,11 +84,10 @@ authorized tunnel; the SEA identity adapter remains a separate owner component.
 ## Shared s3r.ch presentation
 
 The phone conversation uses `MessageComposer` from the same private
-`@s3rch/forum-ui` source package as s3r.ch room chat. Its checked-in source copy
-is refreshed with `python3 mobile/app/sync-forum-ui.py /path/to/s3r.ch` from the
-checkout's committed revision. `vendor/s3rch-forum-ui/UPSTREAM.json` records the
-application version, revision and each source file digest. No network fetch or
-floating source dependency is needed to build the phone.
+`@s3rch/forum-ui` source package as s3r.ch room chat. CI and local phone builds
+populate `vendor/s3rch-forum-ui/` from the latest `FyberLabs/s3r.ch` semver
+release with `bash mobile/app/refresh-forum-ui.sh`. `UPSTREAM.json` records the
+release tag and application version that build resolved.
 
 The composer owns no credentials, navigation or transport. Native owner and
 machine authorization stay in Rust. This presentation reuse does not connect

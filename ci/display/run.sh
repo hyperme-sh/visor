@@ -2043,6 +2043,9 @@ scenario_off_bug_toggles_menu() {
   done
   (( h_menu > h_off + 40 )) || die "off bug click did not open the menu ($h_off -> $h_menu)"
   [[ $(phase) == off ]] || die "menu click moved the phase to $(phase)"
+  # The bottom-anchored window grows upward. The bug stays at its top.
+  read -r ox oy < <(window_origin)
+  warp $((ox + 30)) $((oy + 30))
   uinput_cmd click
   h_back=$h_menu
   for i in $(seq 1 30); do

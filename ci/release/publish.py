@@ -85,10 +85,11 @@ def container_image_ref(image, source):
     ref = image.get('source_tag') or image.get('immutable_tag')
     if image['source_revision'] != source:
         raise ValueError('Unexpected Visor container image reference')
-    allowed = (f'{CONTAINER}:sha-{source}', f'{CONTAINER}:test-{source}')
-    if ref not in allowed:
-        raise ValueError('Unexpected Visor container image reference')
-    return ref
+    for tag in ('sha', 'test'):
+        expected = f'{CONTAINER}:{tag}-{source}'
+        if ref == expected:
+            return expected
+    raise ValueError('Unexpected Visor container image reference')
 
 
 def verify_image(tested, source):

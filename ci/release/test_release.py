@@ -100,6 +100,15 @@ class VisorPromotionTests(unittest.TestCase):
                 publish.verify_image(self.tested, SOURCE)
         self.assertTrue(docker.call_args.args[-1].endswith(':sha-' + SOURCE))
 
+    def test_rejects_mismatched_tag_before_docker_inspection(self):
+        import publish
+
+        image = dict(self.tested['image'], source_tag='ghcr.io/hyperme-sh/hypermesh-visor:latest')
+        with patch.object(publish, 'run') as docker:
+            with self.assertRaisesRegex(ValueError, 'Unexpected Visor container'):
+                publish.verify_image(dict(self.tested, image=image), SOURCE)
+        docker.assert_not_called()
+
     def test_accepts_historical_test_source_tags(self):
         import publish
 

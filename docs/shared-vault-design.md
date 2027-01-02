@@ -7,7 +7,7 @@ wallet transactions, custody, export, a release, or a service deployment.
 
 The owning roadmap is [SociACL #155](https://github.com/FyberLabs/SociACL/issues/155)
 and its proposed [multi-slot design](https://github.com/FyberLabs/SociACL/blob/811f887a705112b4b7d9a7c856e3fed22f171e72/docs/design/secret-store-vault-design.md).
-That design merged in SociACL #181; this PR does not implement its contracts.
+That design merged in SociACL #181; the Visor integration described here does not yet implement its contracts.
 SociACL owns file/slot formats, sync, sharing, recovery, and lease contracts;
 Visor supplies the consuming use/execute/sign broker. v1 agents receive brokered
 use only. Plaintext release to agents is deferred to its slice H. The full #37

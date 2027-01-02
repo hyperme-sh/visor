@@ -1,6 +1,6 @@
 buildscript {
     repositories { google(); mavenCentral() }
-    dependencies { classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21") }
+    dependencies { classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0") }
 }
 
 dependencyLocking { lockAllConfigurations() }
@@ -40,5 +40,5 @@ android {
 dependencies {
     implementation(files(providers.environmentVariable("VISOR_MOBILE_AAR").get()))
     implementation("net.java.dev.jna:jna:5.19.1@aar")
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.5.0")
 }
